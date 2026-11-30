@@ -860,6 +860,25 @@ function moveLines(tm, label, dnFirst, after = null) {
 const NON_PROMO_EXACT = ['', 'lfmall', 'lf몰', '(기획전없음)', '-'];
 const NON_PROMO_PART = ['서비스비용', '배너개별단위', 'af코드발급'];
 const nonPromo = ([n]) => { const t = String(n || '').replace(/\s/g, '').toLowerCase(); return NON_PROMO_EXACT.includes(t) || NON_PROMO_PART.some(w => t.includes(w)); };
+// 4) 기획전별 — 이번 기간 캠페인 ROAS 순위. 광고비가 이번 기간 합의 1% 이상인 캠페인만(아주 작은 집행은 ROAS 가 튀어서),
+//    기획전이 아닌 캠페인(서비스비용 · LFmall 등)은 뺀다. 고효율 = ROAS 높은 순 k 개, 저효율 = 낮은 순 k 개(겹치지 않게)
+function promoCamps(curIdx, avg, lowFirst, k = 3, minShare = 0.01) {
+  const filt = { bucket: bucketArg(), where: S.filt, names: S.names };
+  const t = C.tree(R, filt, ['camp'], [curIdx]), tot = t.total[0].cost || 0;
+  const list = [];
+  for (const n of t.nodes.values()) {
+    const a = n.s[0], name = R.dims.camp[+n.key];
+    if (!(a.cost > 0) || a.cost < tot * minShare || nonPromo([name])) continue;
+    list.push({ name, a, r: a.nrev / a.cost });
+  }
+  if (list.length < 2) return [];
+  list.sort((p, q) => q.r - p.r);
+  const kk = Math.min(k, Math.floor(list.length / 2)), hi = list.slice(0, kk), lo = list.slice(-kk).reverse();
+  const one = x => `${x.name} ROAS ${roasS(x.a)}(광고비 ${mil1(x.a.cost)} · 거래액 ${mil1(x.a.nrev)})`;
+  const g = [['고효율', hi.filter(x => x.r >= avg)], ['저효율', lo.filter(x => x.r < avg)]];
+  if (lowFirst) g.reverse();
+  return g.filter(([, xs]) => xs.length).flatMap(([n, xs]) => [`[${n}]`, ...xs.map(one)]);
+}
 function reviewDeep(curIdx, cmpIdx, cmpName) {
   const L = [], M = C.METRIC;
   if (!curIdx.length || !cmpIdx.length) return L;
@@ -892,10 +911,11 @@ function reviewDeep(curIdx, cmpIdx, cmpName) {
     const mix = all.list.reduce((s, x) => s + x.mix, 0), eff = all.list.reduce((s, x) => s + x.eff, 0);
     L.push(`*믹스 효과: ROAS ${relS} = 광고비 배분 변화로 ${updn(mix)} + 매체 자체 효율 변화로 ${updn(eff)}`);
   }
-  // 3) BPU · 4) 기획전 — 각각 따로 더하면 전체 ROAS 변화율. 기획전은 '브랜드/기획전' 대신 캠페인(camp) 기준 — 기획전 내용이 캠페인명에 담겨 있다.
-  //    기획전이 아닌 캠페인(서비스비용 · LFmall 등)은 순위에 안 올리고 '그 외'에 넣는다
+  // 3) BPU — 따로 더하면 전체 ROAS 변화율
   if (R.dims.bpu && R.dims.bpu.length > 1) { const b = moveLines(topMoves(segMoves(['bpu'], curIdx, cmpIdx)), n => n[0], dnFirst); if (b.length) L.push('', '• 3) BPU별', ...b); }
-  if (R.dims.camp && R.dims.camp.length > 1) { const b = moveLines(topMoves(segMoves(['camp'], curIdx, cmpIdx), 2, 0.005, nonPromo), n => n[0], dnFirst); if (b.length) L.push('', '• 4) 기획전별', ...b); }
+  // 4) 기획전별 — 캠페인 기준(기획전 내용이 캠페인명에 담겨 있음). 캠페인명은 해마다 바뀌어 비교하지 않고 이번 기간 ROAS 로 고효율 · 저효율만
+  const pc = promoCamps(curIdx, r0, dnFirst);
+  if (pc.length) L.push('', `• 4) 기획전별(캠페인 · 이번 기간 · 평균 ROAS ${C.fmt(M.roas, r0)})`, ...pc);
   return L;
 }
 function draftCards(c, sAt, sCmp, cmpName, cmpIdx, curIdx, tgt) {
