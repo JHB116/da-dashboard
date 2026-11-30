@@ -255,7 +255,6 @@ details.memo summary .hint{font-weight:400;margin-left:6px}
 .grid.dr th.pno,.grid.dr td.pno{text-align:left;color:#374151;padding-left:6px;font-variant-numeric:tabular-nums}
 .grid tr.sel td{background-color:#EFF6FF!important}
 .grid tr.etc td{color:#64748B}
-#srcRow{flex:1 1 400px;max-height:72px}
 /* 실적 요약표 2단 머리글 */
 .grid.g2 thead tr.h1 th{height:30px;top:0;text-align:center;font-size:12.5px;font-weight:700;color:#0F172A;border-left:1px solid #CBD5E1}
 .grid.g2 thead tr.h1 th:first-child{text-align:left;vertical-align:bottom;z-index:4;border-left:0}
@@ -350,7 +349,6 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
     </div>
     <div id="filtWrap" hidden>
       <div class="bar2" id="topQ"><span class="flabel">이름 검색</span><label class="field">캠페인 <input type="search" data-name="camp" placeholder="캠페인명" autocomplete="off" title="포함(쉼표로 여러 개) · 제외는 -"></label><label class="field">하위캠페인 <input type="search" data-name="sub" placeholder="하위캠페인명" autocomplete="off" title="포함(쉼표로 여러 개) · 제외는 -"></label><label class="field">기획전번호 <input type="search" data-name="pno" placeholder="기획전번호" autocomplete="off" title="포함(쉼표로 여러 개) · 제외는 -" style="width:110px"></label><span class="hint">포함은 쉼표로 여러 개 · 제외는 -</span></div>
-      <div class="bar2" id="srcBar" hidden><span class="flabel">비용출처(상세)</span><span id="srcRow" class="chips"></span></div>
       <div id="filtRows"></div>
     </div>
   </div>
@@ -364,7 +362,7 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
 const C = window.DaCalc;
 const $id = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const BUCKETS = [['TOTAL', 'TOTAL'], ['TOTAL(서비스비용미반영)', 'TOTAL(서비스비용 제외)'], ['거래액확대', '거래액확대'], ['신규고객확대', '신규고객확대'], ['인지도제고', '인지도제고'], ['상세', '비용출처(상세)']];
+const BUCKETS = [['TOTAL', 'TOTAL'], ['TOTAL(서비스비용미반영)', 'TOTAL(서비스비용 제외)'], ['거래액확대', '거래액확대'], ['신규고객확대', '신규고객확대'], ['인지도제고', '인지도제고'], ['E영업/광고주직접정산', 'E영업/광고주직접정산'], ['브랜드비용', '브랜드비용']];
 // 필터 — 값 고르기(칩) · 이름 검색
 const FILT_DIMS = [['ch', '채널'], ['md', '매체'], ['pr', '상품'], ['bpu', '부서(BPU)'], ['cat', '카테고리'], ['dev', '디바이스'], ['tg', '대상여부'], ['at', '광고유형'], ['camp', '캠페인'], ['sub', '하위캠페인']];
 const LONG_DIMS = new Set(['camp', 'sub']);     // 이름이 길고 많은 구분 — 칩을 줄바꿈해 전체 이름을 보이고, 최근 집행 순으로
@@ -385,7 +383,7 @@ const CORE = ['cost', 'nrev', 'roas', 'trev', 'troas', 'join', 'jcpa', 'fp', 'fc
 const STORE_KEY = 'da-dashboard-v2';
 const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', range: { month: 13, week: 8, day: 7 }, bucket: 'TOTAL',
   unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', yrOff: [],
-  drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' }, sv: 8 };
+  drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' }, sv: 9 };
 let S = load();
 let P = null, R = null;
 const cache = {};
@@ -400,6 +398,7 @@ function load() {
       if (s.sv < 6) { if (s.drill) s.drill.sort = 'roas'; s.sv = 6; }   // 드릴다운 기본 정렬 = ROAS(순결제)
       if (s.sv < 7) { s.range = { ...(s.range || {}), day: 7 }; s.sv = 7; }   // 일별 기본 범위 = 최근 7일
       if (s.sv < 8) { if (s.drill) s.drill.span = 'all'; s.sv = 8; }
+      if (s.sv < 9) { if (!BUCKETS.some(([b]) => b === s.bucket)) s.bucket = 'TOTAL'; if (s.filt) delete s.filt.src; s.sv = 9; }   // 비용출처(상세) 없앰 → 7개 묶음
       if (s.drill) delete s.drill.top;                  // 단계별 상위 N 없앰 — 늘 전체   // 드릴다운은 자체 기간 탭(전체 · 올해 · 이번달 · 이번주 · 직접 지정) — 기본 전체
       return deepMerge(structuredClone(DEF), s);
     }
@@ -638,8 +637,8 @@ function tableCSV(table, name) {
 // 공통 — 기간 맥락(기준 기간 · 직접 지정), 값 · 비교
 // ════════════════════════════════════════════════════════════════════
 const GRAIN_N = { month: '월별', week: '주별', day: '일별' };
-const bucketArg = () => (S.bucket && S.bucket !== '상세' ? S.bucket : null);
-const bucketName = () => (S.bucket === '상세' ? '비용출처(상세)' + (S.filt.src ? ` ${S.filt.src.length}개` : ' 전체') : S.bucket);
+const bucketArg = () => S.bucket || null;
+const bucketName = () => ((BUCKETS.find(([b]) => b === S.bucket) || [, S.bucket])[1]);
 // 전년 · 전전년 비교 날짜 — 그 날짜가 데이터에 모두 있을 때만 (없으면 빈 배열 → '–')
 function fullCmp(p, grain, cmp, cur) { const ix = C.compareIdx(R, p, grain, cmp, cur); return ix.length >= cur.length ? ix : []; }
 // 직접 지정 비교 기간 — 실적 날짜를 (실적 시작일 - 비교 시작일)만큼 당긴 날짜 중 비교 기간 안의 것
@@ -1122,20 +1121,10 @@ function drawMedia(c) {
     items: MEDIA.map(name => ({ name, s: ss.get(name), color: MEDIA_COLOR(name), textColor: MEDIA_TEXT(name) })),
     note: '카카오 · 네이버 = 매체 이름에 그 말이 들어간 전체 · 비즈보드 · 모먼트 · 스마트채널 · 홈피드 = 그 안의 상품 · SNS = 채널 SNS · 버즈빌 = 매체 · 채널 이름에 버즈빌 · 위쪽 필터 · 비용출처 적용' });
 }
-// 비용출처별 추이 — 상단 비용출처 선택과 같은 묶음(TOTAL · TOTAL(서비스비용 제외) · 거래액확대 · 신규고객확대 · 인지도제고)
-//  + 원천 비용출처 중 따로 보는 것(E영업/광고주직접정산 · 브랜드비용). 위쪽 필터는 적용
-const SRC_TREND = ['E영업/광고주직접정산', '브랜드비용'];
-const normSrc = v => String(v == null ? '' : v).replace(/[ 　]/g, '').replace(/／/g, '/').toLowerCase();
+// 비용출처별 추이 — 상단 비용출처 선택과 같은 7개(TOTAL · TOTAL(서비스비용 제외) · 거래액확대 · 신규고객확대 · 인지도제고 · E영업/광고주직접정산 · 브랜드비용), 위쪽 필터는 적용
 function bucketSeries() {
-  const where = { ...S.filt }; delete where.src;               // 비용출처(상세) 칩 선택은 이 그래프에서는 쓰지 않는다
-  const key = 'bk:' + JSON.stringify([where, S.names]);
-  if (cache[key]) return cache[key];
-  const out = BUCKETS.filter(([b]) => b !== '상세').map(([b, n]) => ({ name: n, s: C.daily(R, { bucket: b, where, names: S.names }) }));
-  for (const name of SRC_TREND) {                               // 원천 값(공백 · 대소문자 · 전각 슬래시 무시)
-    const vals = (R.dims.src || []).filter(v => normSrc(v) === normSrc(name));
-    out.push({ name, s: vals.length ? C.daily(R, { where: { ...where, src: vals }, names: S.names }) : null });
-  }
-  return (cache[key] = out);
+  const key = 'bk:' + JSON.stringify([S.filt, S.names]);
+  return cache[key] || (cache[key] = BUCKETS.map(([b, n]) => ({ name: n, s: C.daily(R, { bucket: b, where: S.filt, names: S.names }) })));
 }
 function drawBuckets(c) {
   drawGroupCharts(c, { id: 'bkSec', title: '비용출처별 추이', stateKey: 'bkK',
@@ -1382,7 +1371,7 @@ function notes() {
   return `<section style="margin-top:28px"><details class="tbl"><summary>지표 정의 · 집계 기준</summary><div class="card pad"><ul class="notes">
     <li><b>원천</b> DA 로데이터 ${esc((src.files || []).slice(-2).join(', '))}${src.files24 && src.files24.length ? ` · 24년 파일 ${esc(src.files24.join(', '))}` : ''} · ${esc(src.from)} ~ ${esc(src.to)} (${src.days}일)</li>
     <li><b>24년 고정</b> ${src.lock ? `~${esc(src.lock)} 은 24년 파일 값을 쓰고, 매일 파일에 같은 날짜가 있어도 바꾸지 않습니다. 24년 파일을 다시 올리면 그 구간만 교체됩니다.` : '24년 파일이 아직 없습니다. 한 번 올리면 이 브라우저에 남습니다.'}</li>
-    <li><b>비용출처</b> TOTAL · 거래액확대 · 신규고객확대 · 인지도제고는 기존 대시보드와 같은 목록(공백 · 대소문자 무시)으로 합산합니다. <b>비용출처(상세)</b>를 고르면 원천의 비용출처가 모두 나오고 원하는 것만 골라 볼 수 있습니다(처음엔 전부 선택).</li>
+    <li><b>비용출처</b> TOTAL · 거래액확대 · 신규고객확대 · 인지도제고는 기존 대시보드와 같은 목록(공백 · 대소문자 무시)으로 합산합니다. E영업/광고주직접정산 · 브랜드비용은 원천 비용출처 그 값 하나만 봅니다.</li>
     <li><b>목표 · 목표비</b> 보고서 엑셀(③ 목표 파일)의 월 · 주차 목표 — TOTAL · TOTAL(서비스비용 제외)에서만, 진행 중인 달은 주차 목표 MTD · 진행 중인 주는 목표 × 경과일/7 (기존 대시보드와 같다). ${P.targets ? `지금 목표: ${esc(P.targets.file || '')}` : '목표 파일 없음'}</li>
     <li><b>직접 지정</b> 기준에서 '직접 지정'을 고르면 실적 기간 · 비교 기간을 날짜로 정합니다. 카드는 실적 vs 비교 기간(+ 전년 동요일), 표 · 그래프는 실적 기간 안의 기간만 보여 줍니다.</li>
     <li><b>리뷰 메모</b> 요약 시트 전체(카드 · 실적 요약표 · 추이)를 한 번에 정리합니다. 처음에는 규칙으로 만든 기본 초안이 보이고, Gemini 가 연결돼 있으면 '초안 다시 쓰기'를 눌렀을 때만 화면이 계산한 숫자로 Gemini 가 초안을 씁니다(자동으로 다시 쓰지 않음 · 원본 데이터는 보내지 않음). '편집'으로 고쳐 저장하면 그 글이 남습니다(기간 · 단위 · 비용출처 · 필터별). 메모는 이 브라우저와 '백업 내려받기' 파일에 함께 저장됩니다.</li>
@@ -1420,7 +1409,6 @@ function filtAvail() {
   if (b && C.COST_BUCKETS[b] && R.dims.src) add('src', C.bucketValues(R.dims.src, b));
   for (let j = hard; j < conds.length; j++) conds[j][0] = null;
   const dims = FILT_DIMS.map(([k]) => k).filter(k => R.dims[k] && R.dims[k].length > 1);
-  if (S.bucket === '상세' && R.dims.src) dims.push('src');
   const out = {};
   for (const k of dims) out[k] = { ok: new Uint8Array(R.dims[k].length), last: new Int32Array(R.dims[k].length).fill(-1) };
   const cols = dims.map(k => R.f[k]), oks = dims.map(k => out[k].ok), lasts = dims.map(k => out[k].last), dIx = R.f.d;
@@ -1615,9 +1603,6 @@ function syncBar() {
   if (onDr && S.drill.span === 'cu') { const sp = drillSpan(); $id('drR0').value = sp.r0; $id('drR1').value = sp.r1; for (const id of ['drR0', 'drR1']) { $id(id).min = R.dates[0]; $id(id).max = lastDate(); } }
   $id('fCustom').hidden = !S.cu || onDr;
   if (S.cu) { $id('cuR0').value = S.cu.r0; $id('cuR1').value = S.cu.r1; $id('cuC0').value = S.cu.c0; $id('cuC1').value = S.cu.c1; for (const id of ['cuR0', 'cuR1', 'cuC0', 'cuC1']) { $id(id).min = R.dates[0]; $id(id).max = lastDate(); } }
-  // 비용출처(상세) — 원천의 비용출처 전체를 칩으로
-  const sr = $id('srcRow'); $id('srcBar').hidden = S.bucket !== '상세';
-  if (S.bucket === '상세' && R.dims.src) { const sel = S.filt.src ? new Set(S.filt.src) : null, A = (filtAvail().src || {}).ok; sr.innerHTML = R.dims.src.map((v, i) => (A && !A[i] && !(sel && sel.has(v)) ? '' : `<button class="chip${A && !A[i] ? ' off' : ''}" data-fk="src" data-fv="${esc(v)}" aria-pressed="${!sel || sel.has(v)}" >${esc(v || '(빈 값)')}</button>`)).join('') + '<button class="lnk" data-fall="src">모두</button>'; }
   // 범위: 요약 월별 · 직접 지정은 안 씀, 드릴다운은 기간(일 · 주 · 월) 단계를 골랐을 때만
   $id('fRange').hidden = !!S.cu || onDr || (S.page === 'summary' && S.grain === 'month');
   // 비교 기준: 드릴다운에서 '비교 표시'를 켰을 때만 (요약 카드 · 표는 전년 · 전전년 고정)
@@ -1660,7 +1645,7 @@ document.addEventListener('click', e => {
   const ds = t.dataset;
   if (ds.page) { S.page = ds.page; render(); window.scrollTo(0, 0); return; }
   if (ds.set) { S[ds.set] = ds.v; if (ds.set === 'grain') S.at = ''; render(true); return; }
-  if (ds.bucket != null) { if (S.bucket === '상세' && ds.bucket !== '상세') delete S.filt.src; S.bucket = ds.bucket; render(true); return; }
+  if (ds.bucket != null) { S.bucket = ds.bucket; render(true); return; }
   if (ds.cols) { S.cols = ds.cols; render(true); return; }
   if (ds.dcols) { S.drill.cols = ds.dcols; render(true); return; }
   if (ds.tw != null) { const o = new Set(S.drill.tg); o.has(ds.tw) ? o.delete(ds.tw) : o.add(ds.tw); S.drill.tg = [...o]; render(true); return; }
@@ -1724,7 +1709,7 @@ document.addEventListener('change', e => {
   else if (t.id === 'drSort') { S.drill.sort = t.value; render(true); }
   else if (t.id === 'drImp') { S.drill.impOnly = t.checked; render(true); }
   else if (t.id === 'drCmp') { S.drill.cmp = t.checked; render(true); }
-  else if (t.id === 'selBucket') { if (S.bucket === '상세' && t.value !== '상세') delete S.filt.src; S.bucket = t.value; if (t.value === '상세') S.filtOpen = true; render(true); }
+  else if (t.id === 'selBucket') { S.bucket = t.value; render(true); }
   else if (t.id === 'selRange') { S.range[S.grain] = t.value === 'all' || t.value === 'wk' ? t.value : +t.value; render(true); }
   else if (t.id === 'fileOpen') { if (t.files.length) openFiles(t.files); t.value = ''; }
   else if (t.id === 'chkCmp') { S.showCmp = t.checked; render(true); }
