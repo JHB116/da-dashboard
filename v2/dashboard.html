@@ -892,9 +892,10 @@ function reviewDeep(curIdx, cmpIdx, cmpName) {
     const mix = all.list.reduce((s, x) => s + x.mix, 0), eff = all.list.reduce((s, x) => s + x.eff, 0);
     L.push(`*믹스 효과: ROAS ${relS} = 광고비 배분 변화로 ${updn(mix)} + 매체 자체 효율 변화로 ${updn(eff)}`);
   }
-  // 3) BPU · 4) 기획전 — 각각 따로 더하면 전체 ROAS 변화율. 기획전은 실제 기획전만 순위에 (서비스비용 · LFmall 등은 '그 외')
+  // 3) BPU · 4) 기획전 — 각각 따로 더하면 전체 ROAS 변화율. 기획전은 '브랜드/기획전' 대신 캠페인(camp) 기준 — 기획전 내용이 캠페인명에 담겨 있다.
+  //    기획전이 아닌 캠페인(서비스비용 · LFmall 등)은 순위에 안 올리고 '그 외'에 넣는다
   if (R.dims.bpu && R.dims.bpu.length > 1) { const b = moveLines(topMoves(segMoves(['bpu'], curIdx, cmpIdx)), n => n[0], dnFirst); if (b.length) L.push('', '• 3) BPU별', ...b); }
-  if (R.dims.bp && R.dims.bp.length > 1) { const b = moveLines(topMoves(segMoves(['bp'], curIdx, cmpIdx), 2, 0.005, nonPromo), n => n[0], dnFirst); if (b.length) L.push('', '• 4) 기획전별', ...b); }
+  if (R.dims.camp && R.dims.camp.length > 1) { const b = moveLines(topMoves(segMoves(['camp'], curIdx, cmpIdx), 2, 0.005, nonPromo), n => n[0], dnFirst); if (b.length) L.push('', '• 4) 기획전별', ...b); }
   return L;
 }
 function draftCards(c, sAt, sCmp, cmpName, cmpIdx, curIdx, tgt) {
