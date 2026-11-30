@@ -890,11 +890,7 @@ function reviewDeep(curIdx, cmpIdx, cmpName) {
   if (ml.length) {
     L.push('', '• 2) 매체 × 상품별', ...ml);
     const mix = all.list.reduce((s, x) => s + x.mix, 0), eff = all.list.reduce((s, x) => s + x.eff, 0);
-    const share = v => (verdict !== '보합' ? `, 변화의 ${v / rel < 0 ? '△' : ''}${Math.round(Math.abs(v / rel) * 100)}%` : '');
-    L.push(`*믹스 효과: ROAS ${relS} = 광고비 비중 이동 몫 ${updn(mix)}${share(mix)} + 매체 × 상품 자체 ROAS 변화 몫 ${updn(eff)}${share(eff)}`);
-    const tm = all.list.filter(x => Math.abs(x.mix) >= 0.005).sort((a, b) => Math.abs(b.mix) - Math.abs(a.mix))[0];
-    if (tm) L.push(`ㄴ비중 이동이 가장 큰 매체: ${mdpr(tm.name)}`,
-      `ㄴ광고비 비중 ${shr(tm.s0)} → ${shr(tm.s1)}, ${cmpName} ROAS ${tm.isNew ? '없음(신규)' : `${roasS(tm.b)}(평균 ${C.fmt(M.roas, r1)}보다 ${tm.b.nrev / tm.b.cost >= r1 ? '높음' : '낮음'})`} → ROAS ${updn(tm.mix)}`);
+    L.push(`*믹스 효과: ROAS ${relS} = 광고비 배분 변화로 ${updn(mix)} + 매체 자체 효율 변화로 ${updn(eff)}`);
   }
   // 3) BPU · 4) 기획전 — 각각 따로 더하면 전체 ROAS 변화율. 기획전은 실제 기획전만 순위에 (서비스비용 · LFmall 등은 '그 외')
   if (R.dims.bpu && R.dims.bpu.length > 1) { const b = moveLines(topMoves(segMoves(['bpu'], curIdx, cmpIdx)), n => n[0], dnFirst); if (b.length) L.push('', '• 3) BPU별', ...b); }
