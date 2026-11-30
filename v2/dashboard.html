@@ -364,12 +364,12 @@ const $id = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BUCKETS = [['TOTAL', 'TOTAL'], ['TOTAL(서비스비용미반영)', 'TOTAL(서비스비용 제외)'], ['거래액확대', '거래액확대'], ['신규고객확대', '신규고객확대'], ['인지도제고', '인지도제고'], ['E영업/광고주직접정산', 'E영업/광고주직접정산'], ['브랜드비용', '브랜드비용']];
 // 필터 — 값 고르기(칩) · 이름 검색
-const FILT_DIMS = [['ch', '채널'], ['md', '매체'], ['pr', '상품'], ['bpu', '부서(BPU)'], ['cat', '카테고리'], ['dev', '디바이스'], ['tg', '대상여부'], ['at', '광고유형'], ['camp', '캠페인'], ['sub', '하위캠페인']];
+const FILT_DIMS = [['src', '비용출처'], ['ch', '채널'], ['md', '매체'], ['pr', '상품'], ['bpu', '부서(BPU)'], ['cat', '카테고리'], ['dev', '디바이스'], ['tg', '대상여부'], ['at', '광고유형'], ['camp', '캠페인'], ['sub', '하위캠페인']];
 const LONG_DIMS = new Set(['camp', 'sub']);     // 이름이 길고 많은 구분 — 칩을 줄바꿈해 전체 이름을 보이고, 최근 집행 순으로
 const CHIP_MAX = 300;                            // 한 번에 그리는 칩 수 (넘으면 찾기로 좁힘)
 const NAME_DIMS = [['camp', '캠페인명'], ['sub', '하위캠페인명'], ['pno', '기획전번호'], ['bp', '브랜드/기획전']];
 const TOP_NAMES = new Set(['camp', 'sub', 'pno']);   // 필터 맨 위 '이름 검색' 줄 (나머지는 필터 아래쪽)
-const RANGES = { month: [[13, '최근 13개월'], [25, '최근 25개월'], ['all', '전체']], week: [[8, '최근 8주'], [13, '최근 13주'], [26, '최근 26주'], [53, '최근 53주'], ['all', '전체']], day: [['wk', '이번주(월~)'], [7, '최근 7일'], [14, '최근 14일'], [31, '최근 31일'], [60, '최근 60일'], [92, '최근 92일'], ['all', '전체']] };
+const RANGES = { month: [[13, '최근 13개월'], [25, '최근 25개월'], ['all', '전체']], week: [[8, '최근 8주'], [13, '최근 13주'], [26, '최근 26주'], [53, '최근 53주'], ['all', '전체']], day: [['wk', '이번주(월~)'], ['mo', '이번달(1일~)'], ['yr', '올해(1/1~)'], [7, '최근 7일'], [14, '최근 14일'], [31, '최근 31일'], [60, '최근 60일'], [92, '최근 92일'], ['all', '전체']] };
 // 요약 화면 타일 · 차트 묶음
 const GROUPS = [['주요', ['cost', 'nrev', 'roas']], ['매출 · 효율', ['trev', 'troas', 'npr', 'aovt', 'crt', 'crct']], ['유입 · 클릭', ['uv', 'ctr', 'cpc', 'cpuv']], ['가입 · 첫구매', ['join', 'jcpa', 'fp', 'fcpa', 'nbr', 'ncpa']]];
 // 지표별 추이 차트 — 전체 지표(카드 묶음 GROUPS 와 따로)
@@ -484,10 +484,11 @@ function plist() { const k = 'p:' + S.grain; return cache[k] || (cache[k] = C.pe
 function atIndex(ps) { const i = ps.findIndex(p => p.key === S.at); return i >= 0 ? i : ps.length - 1; }
 function shown(ps) {
   const ai = atIndex(ps), r = S.range[S.grain];
-  if (r === 'wk') {   // 이번주 — 기준일이 속한 주의 월요일부터 기준일까지 (월요일이면 하루치만)
+  if (r === 'wk' || r === 'mo' || r === 'yr') {   // 이번주(월요일~) · 이번달(1일~) · 올해(1월 1일~) — 기준일까지
     if (!ps.length) return [];
-    const end = ps[ai].start, mon = end - ((C.dow(end) + 6) % 7);
-    return ps.slice(0, ai + 1).filter(p => p.start >= mon);
+    const end = ps[ai].start, e = C.iso(end);
+    const from = r === 'wk' ? end - ((C.dow(end) + 6) % 7) : C.dnum(r === 'mo' ? e.slice(0, 8) + '01' : e.slice(0, 5) + '01-01');
+    return ps.slice(0, ai + 1).filter(p => p.start >= from);
   }
   const n = r === 'all' ? ai + 1 : Math.min(+r, ai + 1);
   return ps.slice(ai + 1 - n, ai + 1);
@@ -1462,6 +1463,7 @@ function renderFilt() {
     let ix = vals.map((v, i) => i).filter(i => A.ok[i] || (sel && sel.has(vals[i])));
     const hidden = vals.length - ix.length;
     if (long) ix.sort((a, b) => A.last[b] - A.last[a] || (vals[a] < vals[b] ? -1 : 1));    // 최근에 집행된 것부터
+    else if (k === 'src') ix.sort((a, b) => nameCmp(String(vals[a] || ''), String(vals[b] || '')));   // 비용출처는 가나다순
     if (q) ix = ix.filter(i => String(vals[i]).toLowerCase().includes(q));
     const more = ix.length > CHIP_MAX ? ix.length - CHIP_MAX : 0;
     if (more) ix = ix.slice(0, CHIP_MAX);
@@ -1710,7 +1712,7 @@ document.addEventListener('change', e => {
   else if (t.id === 'drImp') { S.drill.impOnly = t.checked; render(true); }
   else if (t.id === 'drCmp') { S.drill.cmp = t.checked; render(true); }
   else if (t.id === 'selBucket') { S.bucket = t.value; render(true); }
-  else if (t.id === 'selRange') { S.range[S.grain] = t.value === 'all' || t.value === 'wk' ? t.value : +t.value; render(true); }
+  else if (t.id === 'selRange') { S.range[S.grain] = ['all', 'wk', 'mo', 'yr'].includes(t.value) ? t.value : +t.value; render(true); }
   else if (t.id === 'fileOpen') { if (t.files.length) openFiles(t.files); t.value = ''; }
   else if (t.id === 'chkCmp') { S.showCmp = t.checked; render(true); }
   else if (t.id === 'chkPrevY') { S.prevY = t.checked; render(true); }
