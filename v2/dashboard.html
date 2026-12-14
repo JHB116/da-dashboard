@@ -734,6 +734,11 @@ function dateSpan(list) {             // ['2026-11-02', …] → '11/2~11/5' (�
   for (let i = 0; i < ns.length; i++) { let j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; out.push(i === j ? dshort(C.iso(ns[i])) : `${dshort(C.iso(ns[i]))}~${dshort(C.iso(ns[j]))}`); i = j; }
   return out.join(', ');
 }
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+function wdSpan(list) {               // 날짜가 7개 이하면 요일을 붙인다 → '(금 · 토 · 일)'
+  const s = [...new Set(list)].sort();
+  return s.length && s.length <= 7 ? `(${s.map(d => WD[new Date(d + 'T00:00:00Z').getUTCDay()]).join(' · ')})` : '';
+}
 // 1) 데이터 점검 — 이상해 보일 때만 줄이 생긴다
 function dataCheck(curIdx) {
   const L = [], filt = { bucket: bucketArg(), where: S.filt, names: S.names };
@@ -780,6 +785,27 @@ function dataCheck(curIdx) {
     if (days.length) spikes.push(`${md} ${dateSpan(days.map(d => d[0]))}(평소의 ${C.fmtNum(Math.max(...days.map(d => d[1])), 1)}배)`);
   }
   if (spikes.length) L.push(`• 하루 광고비 급증: ${spikes.slice(0, 4).join(', ')} — 원천 중복 · 이중 집계가 아닌지 확인(행사 집중 집행이면 정상)`);
+  // ④ 광고비 누락 — 원천에 날짜 자체가 없거나, 직전 14일 중 10일 이상 집행하던 매체가 그날 광고비 0(행 없음)이거나 평소의 10% 아래
+  const gapDays = [];
+  for (let n = C.dnum(d0); n <= C.dnum(d1); n++) if (!R.byNum.has(n)) gapDays.push(C.iso(n));
+  if (gapDays.length) L.push(`• 날짜 누락: ${dateSpan(gapDays)}${wdSpan(gapDays)} — 원천에 이 날 행이 하나도 없음 → 원천 파일 확인 후 백업 다시 만들기`);
+  const holes = [];
+  for (const [mi, sr] of g) {
+    const md = R.dims.md[mi], days = [], meds = [];
+    for (const i of curIdx) {
+      const n = R.dn[i], prev = [];
+      for (let k = 1; k <= 14; k++) { const j = R.byNum.get(n - k); if (j != null && sr.has[j] && sr.cost[j] > 0) prev.push(sr.cost[j]); }
+      if (prev.length < 10) continue;
+      prev.sort((a, b) => a - b);
+      const med = prev[prev.length >> 1], v = sr.has[i] ? sr.cost[i] : 0;
+      if (med >= 5e5 && v < med * 0.1) { days.push(R.dates[i]); meds.push(med); }
+    }
+    if (days.length) holes.push([meds.reduce((a, b) => a + b, 0), `${md} ${dateSpan(days)}${wdSpan(days)} 광고비 거의 0(평소 하루 ${mil1(meds[0])})`]);
+  }
+  if (holes.length) {
+    holes.sort((a, b) => b[0] - a[0]);
+    L.push(`• 광고비 누락 의심: ${holes.slice(0, 5).map(h => h[1]).join(', ')}${holes.length > 5 ? ` 외 ${holes.length - 5}개` : ''} — 원천에서 빠졌는지 확인(집행 중단 · 소진이면 정상)`);
+  }
   return L;
 }
 // 리뷰 메모 숫자 표기 — 기여는 소수점 없이, 방향은 기호 대신 말로(상승 · 하락)
