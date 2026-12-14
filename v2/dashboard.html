@@ -754,6 +754,14 @@ function dataCheck(curIdx) {
     const list = [...by.entries()].sort((a, b) => b[1].cost - a[1].cost);
     L.push(`• 원천 중복 의심: ${list.map(([md, o]) => `${md} ${dateSpan(o.d)}(같은 행 ${o.n.toLocaleString()}개 · 광고비 ${mil1(o.cost)})`).join(', ')} — 같은 행이 두 번 이상 들어와 실적이 부풀려졌을 수 있음 → 원천 확인 후 백업 다시 만들기`);
   }
+  // ①-2 행 밀림 — 원천을 읽을 때 찾음(날짜 칸이 날짜가 아님 · 지표 칸에 글자 · 구분 칸에 숫자만 · 클릭수 > 노출수). 밀린 행은 매체 칸도 틀릴 수 있어 매체 필터는 걸지 않는다
+  const shifts = ((P.quality || {}).shift || []).filter(r => r[0] >= d0 && r[0] <= d1);
+  if (shifts.length) {
+    const by = new Map();
+    for (const [d, md, , n, cost, why] of shifts) { const o = by.get(why) || { d: [], n: 0, cost: 0, md: new Set() }; o.d.push(d); o.n += n; o.cost += cost; o.md.add(md || '(빈 값)'); by.set(why, o); }
+    const list = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
+    L.push(`• 행 밀림 의심: ${list.map(([why, o]) => `${why} ${dateSpan(o.d)} ${o.n.toLocaleString()}행(매체 칸 ${[...o.md].slice(0, 3).join(' · ')}${o.md.size > 3 ? ` 외 ${o.md.size - 3}개` : ''})`).join(', ')} — 칸이 밀려 실적이 엉뚱한 지표 · 매체로 들어갔을 수 있음 → 원천 파일에서 그 행 확인 후 백업 다시 만들기`);
+  }
   // ② 들어오면 안 되는 매체 · 처음 보는 구분 값
   const hist0 = C.dnum(d0) - 90, histIdx = C.rangeIdx(R, C.iso(hist0), C.iso(C.dnum(d0) - 1));
   const enoughHist = R.dn[0] <= hist0;
@@ -785,28 +793,38 @@ function dataCheck(curIdx) {
     if (days.length) spikes.push(`${md} ${dateSpan(days.map(d => d[0]))}(평소의 ${C.fmtNum(Math.max(...days.map(d => d[1])), 1)}배)`);
   }
   if (spikes.length) L.push(`• 하루 광고비 급증: ${spikes.slice(0, 4).join(', ')} — 원천 중복 · 이중 집계가 아닌지 확인(행사 집중 집행이면 정상)`);
-  // ④ 광고비 누락 — 원천에 날짜 자체가 없거나, 직전 14일 중 10일 이상 집행하던 매체가 그날 광고비 0(행 없음)이거나 평소의 10% 아래
+  // ④ 광고비 급감 · 누락 — 원천에 날짜 자체가 없거나, 직전 14일 중 10일 이상 집행하던 매체가 그날 광고비 0(행 없음)이거나 평소보다 80% 이상 적음
   const gapDays = [];
   for (let n = C.dnum(d0); n <= C.dnum(d1); n++) if (!R.byNum.has(n)) gapDays.push(C.iso(n));
   if (gapDays.length) L.push(`• 날짜 누락: ${dateSpan(gapDays)}${wdSpan(gapDays)} — 원천에 이 날 행이 하나도 없음 → 원천 파일 확인 후 백업 다시 만들기`);
   const holes = [];
   for (const [mi, sr] of g) {
-    const md = R.dims.md[mi], days = [], meds = [];
+    const md = R.dims.md[mi], days = [], meds = [], drops = [];
     for (const i of curIdx) {
       const n = R.dn[i], prev = [];
       for (let k = 1; k <= 14; k++) { const j = R.byNum.get(n - k); if (j != null && sr.has[j] && sr.cost[j] > 0) prev.push(sr.cost[j]); }
       if (prev.length < 10) continue;
       prev.sort((a, b) => a - b);
       const med = prev[prev.length >> 1], v = sr.has[i] ? sr.cost[i] : 0;
-      if (med >= 5e5 && v < med * 0.1) { days.push(R.dates[i]); meds.push(med); }
+      if (med >= 5e5 && v <= med * 0.2) { days.push(R.dates[i]); meds.push(med); drops.push(1 - Math.max(v, 0) / med); }
     }
-    if (days.length) holes.push([meds.reduce((a, b) => a + b, 0), `${md} ${dateSpan(days)}${wdSpan(days)} 광고비 거의 0(평소 하루 ${mil1(meds[0])})`]);
+    if (days.length) {
+      const lo = Math.min(...drops), hi = Math.max(...drops), pct = x => `${Math.round(x * 100)}%`;
+      const how = lo >= 0.995 ? '광고비 0' : `광고비 ${lo === hi ? pct(hi) : `${pct(lo)}~${pct(hi)}`} 감소`;
+      holes.push([meds.reduce((a, b) => a + b, 0), `${md} ${dateSpan(days)}${wdSpan(days)} ${how}(평소 하루 ${mil1(meds[0])})`]);
+    }
   }
   if (holes.length) {
     holes.sort((a, b) => b[0] - a[0]);
-    L.push(`• 광고비 누락 의심: ${holes.slice(0, 5).map(h => h[1]).join(', ')}${holes.length > 5 ? ` 외 ${holes.length - 5}개` : ''} — 원천에서 빠졌는지 확인(집행 중단 · 소진이면 정상)`);
+    L.push(`• 광고비 급감 · 누락 의심(평소보다 80% 이상 적음): ${holes.slice(0, 5).map(h => h[1]).join(', ')}${holes.length > 5 ? ` 외 ${holes.length - 5}개` : ''} — 원천에서 빠졌는지 확인(집행 중단 · 소진이면 정상)`);
   }
   return L;
+}
+// 원천을 읽으며 하는 점검(중복 행 · 행 밀림)은 그 기능이 생긴 뒤 원천을 다시 읽은 날짜만 된다 — 빠진 날이 있으면 밝힌다
+function dataCheckGap(curIdx) {
+  const q = P.quality || {}, ck = new Set(q.checkedShift || []);
+  const no = curIdx.map(i => R.dates[i]).filter(d => !ck.has(d));
+  return no.length ? ` · 단, 중복 행 · 행 밀림은 ${dateSpan(no)} 원천을 다시 읽기 전이라 점검 못 함` : '';
 }
 // 리뷰 메모 숫자 표기 — 기여는 소수점 없이, 방향은 기호 대신 말로(상승 · 하락)
 const pI = x => `${Math.round(Math.abs(x) * 100)}%`;                                   // 0.384 → '38%'
@@ -951,6 +969,7 @@ function draftCards(c, sAt, sCmp, cmpName, cmpIdx, curIdx, tgt) {
   L.push(`■ ${at.label}${at.partial ? ' (진행 중)' : ''} · ${bucketName()} · 집행 ${sAt.days}일 · 비교: ${cmpName}`);
   const chk = dataCheck(curIdx);
   if (chk.length) L.push('[데이터 점검 — 이상 있어 보임]', ...chk, '');
+  else L.push(`데이터 점검: 이상 없음(중복 행 · 행 밀림 · DA 외 매체 · 새 값 · 광고비 급증/급감 없음)${dataCheckGap(curIdx)}`, '');
   if (!sCmp.days) L.push(`• 비교 기간 데이터가 없어 증감은 표시하지 않습니다.`);
   L.push(`• 광고비 ${mil(sAt.cost)} (${cmpName} 대비 ${pctS(C.pct(sAt.cost, sCmp.cost))}) · 거래액(순결제) ${mil(sAt.nrev)} (${pctS(C.pct(sAt.nrev, sCmp.nrev))})`);
   const r0 = v('roas'), r1 = w('roas');

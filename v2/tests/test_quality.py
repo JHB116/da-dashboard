@@ -29,3 +29,25 @@ def test_dups_found_and_replaced(tmp_path):
     df.to_pickle(f2)
     p2 = bd.build([f2], base=p, use_cache=False)
     assert p2['quality']['dups'] == []
+
+
+def test_shift_rows_found(tmp_path):
+    """칸이 밀린 행 — 지표가 한 칸씩 당겨짐(클릭수 > 노출수) · 구분이 한 칸 밀려 지표 칸에 글자 · 날짜 칸이 날짜가 아님"""
+    df = make_sample.make('2026-10-01', '2026-10-07', seed=3).astype(object)
+    mets = [c for c in df.columns if c.startswith('지표_')]
+    i, j, k = df.index[:3]
+    df.loc[i, mets[:-1]] = df.loc[i, mets[1:]].to_numpy()
+    cols = list(df.columns)
+    c = cols.index('구분_채널')
+    df.loc[j, cols[c + 1:]] = df.loc[j, cols[c:-1]].to_numpy()
+    df.loc[k, '기간_일자'] = 'DA'
+    f = tmp_path / 'shift.pkl'
+    df.to_pickle(f)
+    q = bd.build([f], use_cache=False)['quality']
+    kinds = {r[5] for r in q['shift']}
+    assert {'클릭수 > 노출수', '지표 칸에 글자', '날짜 칸이 날짜가 아님'} <= kinds
+    assert q['dups'] == [] and q['checkedShift']
+    # 깨끗한 파일로 같은 날짜를 다시 넣으면 사라진다
+    f2 = tmp_path / 'clean.pkl'
+    make_sample.make('2026-10-01', '2026-10-07', seed=3).to_pickle(f2)
+    assert bd.build([f2], use_cache=False)['quality']['shift'] == []

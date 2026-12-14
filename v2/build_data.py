@@ -330,14 +330,14 @@ def load_prepped(path: Path, use_cache: bool = True, with_af: bool = False):
     """원천 → (일자 × 구분) 합산 DataFrame, 원천에 없던 지표 키[, 최근 AF_DAYS 일의 (일자 × 구분 × AF코드) 합산].
     덩어리마다 바로 합산해 메모리를 아낀다. xlsb · csv · xlsx 는 data/cache/ 에 결과를 캐시"""
     path = Path(path)
-    cache = CACHE_DIR / f'{path.name}.{path.stat().st_size}.v4.pkl'
+    cache = CACHE_DIR / f'{path.name}.{path.stat().st_size}.v5.pkl'   # v5: 행 밀림 점검 추가
     cacheable = use_cache and path.suffix.lower() in ROW_EXT
     if cacheable and cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
         log(f'[원천] 캐시 사용: {path.name} (이미 읽은 파일)')
         c = pd.read_pickle(cache)
         return (c['df'], c['missing'], c.get('af'), c.get('dup')) if with_af else (c['df'], c['missing'])
     log(f'[원천] {path.name} 읽는 중 (큰 파일은 몇 분)…')
-    seen_all, parts, parts_af, parts_h = set(), [], [], []
+    seen_all, parts, parts_af, parts_h, parts_s = set(), [], [], [], []
     for raw in iter_raw(path):
         raw = raw.reset_index(drop=True)
         p, seen = prep(raw)
@@ -345,6 +345,7 @@ def load_prepped(path: Path, use_cache: bool = True, with_af: bool = False):
         h = pd.util.hash_pandas_object(raw, index=False)
         parts_h.append(pd.DataFrame({'h': h.loc[p.index].to_numpy(), 'date': p['date'].to_numpy(), 'md': p['md'].to_numpy(),
                                      'pr': p['pr'].to_numpy(), 'cost': p['cost'].to_numpy(), 'imp': p['imp'].to_numpy()}))
+        parts_s.append(find_shift(raw))
         del raw, h
         seen_all |= seen
         for k in AF_ALL:
@@ -361,6 +362,11 @@ def load_prepped(path: Path, use_cache: bool = True, with_af: bool = False):
     del parts_h
     if len(dup):
         log(f'  ! {path.name}: 완전히 같은 행 {int(dup["n"].sum()):,}개 (광고비 {dup["cost"].sum() / 1e6:,.1f}백만원) — 대시보드 리뷰 메모의 데이터 점검에 표시')
+    shift = merge_shift(parts_s)
+    del parts_s
+    if len(shift):
+        log(f'  ! {path.name}: 행 밀림 의심 {int(shift["n"].sum()):,}행 ({", ".join(sorted(shift["kind"].unique()))}) — 대시보드 리뷰 메모의 데이터 점검에 표시')
+        dup = pd.concat([dup.assign(kind='dup'), shift], ignore_index=True)
     if len(af):
         af = af[af['date'] > af['date'].max() - pd.Timedelta(days=AF_DAYS)]
         af = af.groupby(['date', *AF_ALL], sort=False, observed=True)[METS].sum().reset_index()
@@ -388,6 +394,59 @@ def find_dups(parts_h: list) -> pd.DataFrame:
         return pd.DataFrame(columns=cols)
     g = d.groupby(['date', 'md', 'pr'], observed=True).agg(n=('h', 'size'), cost=('cost', 'sum')).reset_index()
     return g[cols]
+
+
+SHIFT_DIMS = ['at', 'tg', 'ch', 'md', 'src', 'dev', 'bpu', 'cat']    # 늘 글자인 구분 — 숫자만 들어 있으면 칸이 밀린 것
+_NUMLIKE = r'^-?[0-9][0-9,]*(\.[0-9]+)?$'
+_SHIFT_COLS = ['date', 'md', 'pr', 'n', 'cost', 'kind']
+
+
+def find_shift(raw: pd.DataFrame) -> pd.DataFrame:
+    """칸이 밀린 것으로 보이는 행 — 일자 × 매체 × 상품 × 이유별 (n = 행 수, cost = 그 행의 광고비 칸 값).
+    이유: 날짜 칸을 날짜로 못 읽음(그 행은 집계에서 빠짐) · 지표 칸에 글자 · 글자여야 할 구분 칸에 숫자만 · 클릭수 > 노출수"""
+    if not len(raw):
+        return pd.DataFrame(columns=_SHIFT_COLS)
+    raw = raw.reset_index(drop=True)
+    date = parse_dates(raw[ROW_DATE])
+    flags = {'날짜 칸이 날짜가 아님': date.isna() & raw.notna().sum(axis=1).gt(1)}
+    txt = pd.Series(False, index=raw.index)
+    for src in ROW_METRICS:
+        for c in METRIC_SRC[src]:
+            col = raw[c]
+            if col.dtype.kind in 'ifb' or not col.notna().any():
+                continue
+            v = col.astype(str).str.replace(',', '', regex=False).str.strip()
+            txt |= col.notna() & ~v.isin(['', '-', 'nan', 'None']) & pd.to_numeric(v, errors='coerce').isna()
+    flags['지표 칸에 글자'] = txt
+    num = pd.Series(False, index=raw.index)
+    for k in SHIFT_DIMS:
+        col = next((c for c in ROW_DIMS[k] if raw[c].notna().any()), None)
+        if col is not None:
+            num |= clean_dim(raw[col], '').str.fullmatch(_NUMLIKE)
+    flags['구분 칸에 숫자'] = num
+    imp, clk = to_num(raw['지표_노출수']), to_num(raw['지표_클릭수'])
+    flags['클릭수 > 노출수'] = (imp > 0) & (clk > imp * 1.5) & (clk >= 10)
+    prc = next((c for c in ROW_DIMS['pr'] if raw[c].notna().any()), ROW_DIMS['pr'][0])
+    out = []
+    for kind, f in flags.items():
+        f = f.fillna(False).astype(bool)
+        if not f.any():
+            continue
+        out.append(pd.DataFrame({'date': date.ffill().bfill()[f].to_numpy(), 'md': clean_dim(raw.loc[f, '구분_매체명'], '기타').to_numpy(),
+                                 'pr': clean_dim(raw.loc[f, prc], '').to_numpy(), 'cost': to_num(raw.loc[f, '지표_광고비']).to_numpy(), 'kind': kind}))
+    if not out:
+        return pd.DataFrame(columns=_SHIFT_COLS)
+    return pd.concat(out, ignore_index=True)
+
+
+def merge_shift(parts: list) -> pd.DataFrame:
+    parts = [p for p in parts if len(p)]
+    if not parts:
+        return pd.DataFrame(columns=_SHIFT_COLS)
+    a = pd.concat(parts, ignore_index=True)
+    a = a[a['date'].notna()]
+    g = a.groupby(['date', 'md', 'pr', 'kind'], observed=True).agg(n=('cost', 'size'), cost=('cost', 'sum')).reset_index()
+    return g[_SHIFT_COLS]
 
 
 def concat_cat(frames: list[pd.DataFrame]) -> pd.DataFrame:
@@ -634,14 +693,25 @@ def build(row_paths=(), y24_paths=(), base: dict | None = None, use_cache: bool 
 
 
 def quality_payload(dup_frames: list, base_q: dict | None, new: pd.DataFrame | None) -> dict:
-    """원천 점검 결과 — dups: [일자, 매체, 상품, 중복 행 수, 중복 광고비]. 새 파일이 다룬 날짜는 새 결과로 교체"""
+    """원천 점검 결과 — 새 파일이 다룬 날짜는 새 결과로 교체
+    dups: [일자, 매체, 상품, 중복 행 수, 중복 광고비] · shift: [일자, 매체, 상품, 행 수, 광고비 칸 합, 이유] (행 밀림 의심)
+    checked · checkedShift: 원천을 읽으며 점검한 날짜 (행 밀림은 이 기능 이후 다시 읽은 날짜만)"""
+    bq = base_q or {}
     new_dates = set(new['date'].dt.strftime('%Y-%m-%d')) if new is not None and len(new) else set()
-    rows = [r for r in ((base_q or {}).get('dups') or []) if r[0] not in new_dates]
+    rows = [r for r in (bq.get('dups') or []) if r[0] not in new_dates]
+    srows = [r for r in (bq.get('shift') or []) if r[0] not in new_dates]
     if dup_frames:
         d = pd.concat(dup_frames, ignore_index=True)
+        if 'kind' not in d:
+            d['kind'] = 'dup'
+        d['kind'] = d['kind'].fillna('dup')
+        d['date'] = pd.to_datetime(d['date'])
         d = d[d['date'].dt.strftime('%Y-%m-%d').isin(new_dates)] if new_dates else d
-        rows += [[r.date.strftime('%Y-%m-%d'), str(r.md), str(r.pr), int(r.n), round(float(r.cost), 1)] for r in d.itertuples()]
-    return {'dups': sorted(rows), 'checked': sorted(set((base_q or {}).get('checked') or []) | new_dates)}
+        for r in d.itertuples():
+            row = [r.date.strftime('%Y-%m-%d'), str(r.md), str(r.pr), int(r.n), round(float(r.cost), 1)]
+            (rows if r.kind == 'dup' else srows).append(row if r.kind == 'dup' else row + [str(r.kind)])
+    return {'dups': sorted(rows), 'shift': sorted(srows), 'checked': sorted(set(bq.get('checked') or []) | new_dates),
+            'checkedShift': sorted(set(bq.get('checkedShift') or []) | new_dates)}
 
 
 def build_af(new_frames: list, base_af: dict | None, last_date) -> dict | None:
