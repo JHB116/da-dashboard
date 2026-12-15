@@ -724,7 +724,10 @@ window.DA_GEMINI_RECEIVE = r => {
 const pctS = p => (p == null ? '–' : C.signed(p));
 // ── 리뷰 메모: 데이터 점검 · 순결제 ROAS 판단 · 원인 분해 ─────────────────────
 // DA 로데이터에 들어오면 안 되는 매체(DA 페이먼츠 · DA 외 매체) — 이름에 이 말이 들어가면 점검에 표시 (소문자 비교)
-const SUSPECT_MEDIA = ['페이코', 'payco', '페이먼츠', '토스페이', '링크프라이스', '링크사', '검색광고', '쇼핑검색', '브랜드검색'];
+//  이 매체들은 로우에 있으면 'DA 외 의심'으로 잡고, 빠지면(광고비 0) 정상이라 급증 · 급감 · 누락 점검에서는 뺀다
+const SUSPECT_MEDIA = ['페이코', 'payco', '페이먼츠', '토스페이', '크리테오', 'criteo', 'rtb하우스', 'rtbhouse', '링크프라이스', '링크사', '검색광고', '쇼핑검색', '브랜드검색'];
+const SUSPECT_EXACT = ['토스'];      // 이름이 정확히 이것일 때만 (토스애즈 등은 DA 라 제외하지 않음)
+const notDA = name => { const n = String(name || '').toLowerCase().replace(/\s+/g, ''); return SUSPECT_MEDIA.some(w => n.includes(w)) || SUSPECT_EXACT.includes(n); };
 const mil1 = x => `${x < 0 ? '△' : ''}${C.fmtNum(Math.abs(x) / 1e6, 1)}백만`;
 const sgn1 = x => `${x >= 0 ? '+' : '△'}${C.fmtNum(Math.abs(x) / 1e6, 1)}백만`;
 const roasOf = t => (t && t.cost > 0 ? t.nrev / t.cost : null);
@@ -771,8 +774,8 @@ function dataCheck(curIdx) {
     const odd = [];
     for (const nd of t.nodes.values()) {
       const a = nd.s[0]; if (!(a.cost || a.imp || a.nrev)) continue;
-      const name = String(nd.v || ''), low = name.toLowerCase();
-      const sus = SUSPECT_MEDIA.some(w => low.includes(w));
+      const name = String(nd.v || '');
+      const sus = notDA(name);
       const isNew = enoughHist && !nd.s[1].days;
       if (sus || isNew) odd.push(`${name || '(빈 값)'}(${sus ? 'DA 외 의심' : '최근 90일에 없던 값'} · 광고비 ${mil1(a.cost)} · 거래액 ${mil1(a.nrev)} · ${a.days}일)`);
     }
@@ -782,6 +785,7 @@ function dataCheck(curIdx) {
   const g = C.daily(R, filt, i => R.f.md[i]), spikes = [];
   for (const [mi, sr] of g) {
     const md = R.dims.md[mi], days = [];
+    if (notDA(md)) continue;
     for (const i of curIdx) {
       const n = R.dn[i], prev = [];
       for (let k = 1; k <= 21 && prev.length < 14; k++) { const j = R.byNum.get(n - k); if (j != null && sr.has[j] && sr.cost[j] > 0) prev.push(sr.cost[j]); }
@@ -800,6 +804,7 @@ function dataCheck(curIdx) {
   const holes = [];
   for (const [mi, sr] of g) {
     const md = R.dims.md[mi], days = [], meds = [], drops = [];
+    if (notDA(md)) continue;
     for (const i of curIdx) {
       const n = R.dn[i], prev = [];
       for (let k = 1; k <= 14; k++) { const j = R.byNum.get(n - k); if (j != null && sr.has[j] && sr.cost[j] > 0) prev.push(sr.cost[j]); }
