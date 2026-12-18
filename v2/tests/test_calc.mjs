@@ -111,3 +111,12 @@ test('목표: 직접 지정 기간 = 주차 목표 일할 + 주차 없는 날은
   assert.deepEqual(C.rangeTarget(T, 'TOTAL', '2026-10-01', '2026-10-31', '2026-10-02'), { spend: 200, rev: 400, roas: 2 });
   assert.equal(C.rangeTarget(T, '신규고객확대', '2026-10-01', '2026-10-06', '2026-12-31'), null);
 });
+test('병합: 원천 점검(중복 행 · 행 밀림 · 점검 날짜)을 잃지 않는다', () => {
+  const bk = (from, to, q) => ({ format: 'da-dashboard-backup', source: {}, row: make(from, to), quality: q });
+  const a = bk('2026-12-01', '2026-12-02', { dups: [['2026-12-01', 'A', '', 1, 10]], shift: [['2026-12-02', 'B', '', 1, 5, '지표 칸에 글자']], checked: ['2026-12-01', '2026-12-02'], checkedShift: ['2026-12-01', '2026-12-02'] });
+  const b = bk('2026-12-02', '2026-12-03', { dups: [], shift: [['2026-12-03', 'C', '', 2, 7, '클릭수 > 노출수']], checked: ['2026-12-02', '2026-12-03'], checkedShift: ['2026-12-02', '2026-12-03'] });
+  const q = C.mergeBackup(a, b).quality;
+  assert.deepEqual(q.checkedShift, ['2026-12-01', '2026-12-02', '2026-12-03']);
+  assert.deepEqual(q.shift.map(r => r[0]), ['2026-12-03']);          // 12/2 는 새 백업이 다뤄 새 결과(없음)로
+  assert.deepEqual(q.dups.map(r => r[0]), ['2026-12-01']);
+});
