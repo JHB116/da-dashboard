@@ -684,6 +684,8 @@ function tgtVal(m, t, days) {
 // ════════════════════════════════════════════════════════════════════
 const memoDrafts = {}, aiPending = {}, aiFail = {};
 let memoEdit = '';
+let memoOpen = localStorage.getItem('da_memo_open') !== '0';   // 접어 두면 다시 펼치기 전까지 접힌 채 유지
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.memo')) { memoOpen = d.open; localStorage.setItem('da_memo_open', memoOpen ? '1' : '0'); } }, true);
 const gem = () => window.DA_GEMINI || null;
 function memoKey(sec, at) { return [sec, S.grain, at.key === 'custom' ? `${S.cu.r0}~${S.cu.r1}` : at.key, S.bucket, filterSummary(), S.mode].join('|'); }
 function memoHTML(sec, title, at, draft) {
@@ -692,7 +694,7 @@ function memoHTML(sec, title, at, draft) {
   const text = saved ? saved.text : draft, editing = memoEdit === key, g = gem();
   const when = saved ? new Date(saved.ts).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   const tag = saved ? (saved.src === 'ai' ? `Gemini 초안 · ${when}` : `직접 수정 · ${when}`) : aiPending[key] ? 'Gemini 로 쓰는 중…' : aiFail[key] ? esc(aiFail[key]) : g && g.ready ? "기본 초안 · '초안 다시 쓰기'를 누르면 Gemini 가 씁니다" : '';
-  return `<details class="memo" open data-memo="${esc(key)}"><summary>${esc(title)} <span class="hint">${tag}</span></summary>
+  return `<details class="memo"${memoOpen || memoEdit === key ? ' open' : ''} data-memo="${esc(key)}"><summary>${esc(title)} <span class="hint">${tag}</span></summary>
     <div class="memo-b">${editing
       ? `<textarea id="memoTa" data-key="${esc(key)}" rows="${Math.max(8, text.split('\n').length + 2)}">${esc(text)}</textarea>
          <div class="memo-t"><button class="btn pri" data-memo-save="${esc(key)}">저장</button><button class="btn" data-memo-cancel="1">취소</button></div>`
