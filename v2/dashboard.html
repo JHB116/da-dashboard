@@ -464,7 +464,7 @@ const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', 
   unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
   drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' },
   sales: { span: '7', r0: '', r1: '', cmp: 'prev', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, unit: 'm', q: '' },
-  bench: { base: 'ex', basis: 'n', met: 'rev', view: 'yoy' }, sv: 9 };
+  bench: { tab: 'cmp', base: 'ex', basis: 'n', met: 'rev', view: 'yoy', tview: 'split', tmet: 'fprt', ttype: '합계', tscale: 'own' }, sv: 9 };
 let S = load();
 let P = null, R = null;
 const cache = {};
@@ -2367,6 +2367,11 @@ function benchData() {
   return (cache.BN = { ad: real && real.ad ? real : fk, mall: real && real.mall ? real : fk, fakeAd: !(real && real.ad), fakeMall: !(real && real.mall), real });
 }
 function renderBench(main) {
+  const tabs = `<div class="bar2" style="margin-top:18px"><div class="seg" role="group" aria-label="전체 비교 화면">${[['cmp', 'DA vs 광고 전체 · 몰 전체'], ['type', '광고유형별 실적']].map(([v, l]) => `<button data-bn="tab" data-bv="${v}" aria-pressed="${(S.bench.tab || 'cmp') === v}">${l}</button>`).join('')}</div></div>`;
+  if (S.bench.tab === 'type') {
+    const B = benchData();
+    return renderBenchTypes(main, B, tabs + (B.fakeAd ? `<div class="card pad warn" style="margin-top:12px"><b>가짜 데이터로 보는 중 — 광고 전체</b><div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용 임의 값입니다(DA 만 실제 DA 로데이터). 일일보고서 xlsb 를 ★make_bench.bat 에 넣어 만든 DA대시보드_광고전체_날짜.json.gz 를 여기에 놓으면 실제 숫자로 바뀝니다.</div></div>` : ''));
+  }
   const A = S.bench, B = benchData(), s = series(), ps = plist(), sh = shown(ps), at = ps[atIndex(ps)];
   const dnIx = cache.BNdn || (cache.BNdn = new Map(Array.from(R.dn, (d, i) => [d, i])));
   // 한 기간: DA 가 있는 날짜 → 그 날짜의 모든 선, 전년 = 364일 전 같은 날짜(DA 로데이터 범위 밖이면 없음)
@@ -2391,8 +2396,8 @@ function renderBench(main) {
 
   // 1) 가짜 데이터 안내
   const fakeParts = [B.fakeAd && '광고 전체', B.fakeMall && 'LF몰 전체'].filter(Boolean);
-  let h = fakeParts.length ? `<div class="card pad warn" style="margin-top:18px"><b>가짜 데이터로 보는 중 — ${fakeParts.join(' · ')}</b>
-    <div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용입니다. ${B.fakeAd ? 'DA 선만 실제 DA 로데이터' : 'DA 선과 광고 전체는 실제 데이터'}이고, ${fakeParts.join(' · ')} 숫자는 DA 규모에 맞춰 만든 임의 값이라 판정 · 비중을 업무에 쓰면 안 됩니다. 실제 데이터를 넣으면 그쪽부터 바뀝니다(아래 '넣을 데이터').</div></div>` : '';
+  let h = tabs + (fakeParts.length ? `<div class="card pad warn" style="margin-top:12px"><b>가짜 데이터로 보는 중 — ${fakeParts.join(' · ')}</b>
+    <div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용입니다. ${B.fakeAd ? 'DA 선만 실제 DA 로데이터' : 'DA 선과 광고 전체는 실제 데이터'}이고, ${fakeParts.join(' · ')} 숫자는 DA 규모에 맞춰 만든 임의 값이라 판정 · 비중을 업무에 쓰면 안 됩니다. 실제 데이터를 넣으면 그쪽부터 바뀝니다(아래 '넣을 데이터').</div></div>` : '');
 
   // 2) 기준 기간 판정
   // 광고비 · ROAS 는 몰 전체에 없으므로 광고 선하고만 견준다
@@ -2489,6 +2494,77 @@ function renderBench(main) {
       lines: [{ k: 0, name: '이번', values: rows.map(r => shareOf(r.cur, shK, of)) }, { k: 1, name: '전년', values: rows.map(r => shareOf(r.prev, shK, of)) }] });
   }
 }
+// ── 광고유형별 실적 — 광고 첫구매 대시보드 '추이'와 같은 지표 16개 · 유형별 / 지표별 보기 ─────────────
+//  원천 = 일일보고서 로우(비용출처 · 필터 없음 — 광고 첫구매 대시보드와 같은 기준). 위쪽 기간 단위 · 기준 · 범위 · 누계/일평균만 쓴다
+const BT_TYPES = ['합계', ...window.DaBench.AD_TYPES];
+function renderBenchTypes(main, B, head0) {
+  const A = S.bench, X = B.ad, ps = plist(), sh = shown(ps), at = ps[atIndex(ps)];
+  const TMs = BN.TYPE_METRICS, M = k => BN.TYPE_MET[k];
+  if (!M(A.tmet)) A.tmet = 'fprt';
+  if (!BT_TYPES.includes(A.ttype)) A.ttype = '합계';
+  const days = (p, k) => { const out = []; for (let d = p.start; d <= p.lastN; d++) out.push(d - BN.YOY * k); return out; };
+  const memo = new Map();
+  const G = (t, p, k) => { const key = `${t}|${p.key}|${k}`; if (!memo.has(key)) memo.set(key, BN.sumPart(X, 'ad', days(p, k), t === '합계' ? undefined : [t])); return memo.get(key); };
+  const tv = (k, g) => { const v = BN.tvalue(k, g); return v != null && S.mode === 'avg' && M(k).add && g.days ? v / g.days : v; };
+  const yr = k => `${String(at.y - k).slice(2)}년`;
+  const fmtT = (m, v) => C.fmt(m, v, S.mode);
+  const unT = m => (['roas', 'ratio'].includes(m.kind) ? '' : C.unit(m, S.mode));
+  const dl = (m, cur, prev) => { const p = C.pct(cur, prev); if (p == null) return '<span class="bd zero">–</span>'; const good = m.lowerBetter ? p < 0 : p > 0; return `<span class="bd ${Math.abs(p) < 0.05 ? 'zero' : good ? 'pos' : 'neg'}">${C.signed(p)}</span>`; };
+  const split = A.tview !== 'metric';
+  const seg = (k, list, label) => `<div class="seg" role="group" aria-label="${label}">${list.map(([v, l]) => `<button data-bn="${k}" data-bv="${esc(v)}" aria-pressed="${A[k] === v}">${esc(l)}</button>`).join('')}</div>`;
+  const tName = t => (t === '합계' ? '광고 전체(합계)' : t);
+  const hasY2 = sh.some(p => G('합계', p, 2));
+
+  // 실적 요약 — 유형별 = 합계, 지표별 = 고른 유형
+  const sumT = split ? '합계' : A.ttype;
+  const tile = m => {
+    const v = tv(m.k, G(sumT, at, 0)), v1 = tv(m.k, G(sumT, at, 1)), v2 = tv(m.k, G(sumT, at, 2));
+    return `<div class="tile"${m.hi ? ' style="border-color:var(--c1);box-shadow:0 0 0 1px var(--c1) inset"' : ''}><div class="t-l">${esc(m.n)}${m.d ? ` <span class="hint">${esc(m.d)}</span>` : ''}</div><div class="t-v">${fmtT(m, v)}<small>${esc(unT(m))}</small></div>
+      <div class="t-r"><span>전년 ${fmtT(m, v1)}</span><span>${dl(m, v, v1)}</span></div>${hasY2 ? `<div class="t-r"><span>전전년 ${fmtT(m, v2)}</span><span>${dl(m, v, v2)}</span></div>` : ''}</div>`;
+  };
+  let h = head0 + `<section><div class="sec-h"><h2>광고유형별 실적 요약 · ${esc(tName(sumT))} · ${esc(at.label)}${at.partial ? ' (진행 중)' : ''}</h2><span class="desc">${esc(at.range)} · ${S.mode === 'avg' ? '일평균' : '누계'} · 전년 · 전전년 = 364 · 728일 전 같은 요일 · 일일보고서 로우 기준(비용출처 · 필터 적용 안 함 — 광고 첫구매 대시보드와 같은 기준) · 지표 · 산식은 광고 첫구매 대시보드와 같음(첫구매 = 총결제)</span>
+    <div class="tools">${seg('tview', [['split', '유형별'], ['metric', '지표별']], '보기')}</div></div>
+    <div class="tiles">${TMs.map(tile).join('')}</div></section>`;
+
+  // 흐름 — 유형별: 한 지표 × (합계 + 유형), 지표별: 한 유형 × 지표 16개
+  const cards = split ? BT_TYPES.map(t => ({ id: t, name: tName(t), t, m: M(A.tmet) })) : TMs.map(m => ({ id: m.k, name: m.n, t: A.ttype, m }));
+  const pick = split
+    ? `<div class="bar2" style="margin-bottom:8px"><span class="field">지표</span>${TMs.map(m => `<button class="chip" data-bn="tmet" data-bv="${m.k}" aria-pressed="${A.tmet === m.k}">${esc(m.n)}</button>`).join('')}</div>`
+    : `<div class="bar2" style="margin-bottom:8px"><span class="field">광고유형</span>${BT_TYPES.map(t => `<button class="chip" data-bn="ttype" data-bv="${esc(t)}" aria-pressed="${A.ttype === t}">${esc(tName(t))}</button>`).join('')}</div>`;
+  h += `<section><div class="sec-h"><h2>${GRAIN_N[S.grain]} 흐름 · ${split ? esc(M(A.tmet).n) + ' 광고유형별' : esc(tName(A.ttype))}</h2><span class="desc">${sh.length}개 기간 · 이번(파랑) · 전년(진회색) · 전전년(회색 점선) = 같은 요일로 맞춘 기간</span>
+    <div class="tools">${split ? seg('tscale', [['own', '개별 눈금'], ['same', '같은 눈금']], '세로축') : ''}</div></div>${pick}
+    <div class="charts">${cards.map((c, i) => { const v = tv(c.m.k, G(c.t, at, 0)), v1 = tv(c.m.k, G(c.t, at, 1)); return `<div class="card cc"${(split ? c.t === '합계' : c.m.hi) ? ' style="border-color:var(--c1)"' : ''}><div class="cc-t"><b>${esc(c.name)}</b><span class="md-v">${fmtT(c.m, v)}<small> ${esc(unT(c.m))}</small> ${dl(c.m, v, v1)}</span></div><div class="cc-b" id="btc${i}"></div></div>`; }).join('')}</div></section>`;
+
+  // 실적 표 1 — 기준 기간 · 유형 × 지표 16개 (칸 아래 전년비). 유형 이름을 누르면 지표별 보기
+  const cellT = (m, g, g1) => { const v = tv(m.k, g), v1 = tv(m.k, g1), sv = C.scaled(m, v); return `<td${sv == null ? '' : ` data-v="${+sv.toFixed(6)}"`} data-csv="${sv == null ? '' : +sv.toFixed(4)}">${fmtT(m, v)}<span class="sub">${dl(m, v, v1)}</span></td>`; };
+  h += `<section><div class="sec-h"><h2>광고유형별 실적 표 · ${esc(at.label)}</h2><span class="desc">${S.mode === 'avg' ? '일평균' : '누계'} · 칸 아래 = 전년비 · 유형 이름을 누르면 그 유형의 지표별 흐름</span>
+    <div class="tools"><button class="btn" data-csv-for="tblBt" data-name="광고유형별_${esc(at.key)}">CSV</button></div></div>
+    <div class="card tbl-wrap"><table class="grid" id="tblBt"><thead><tr><th>광고유형</th>${TMs.map(m => `<th><b>${esc(m.n)}</b><br><span class="hint">${esc(['roas', 'ratio'].includes(m.kind) ? '%' : unT(m))}</span></th>`).join('')}</tr></thead>
+    <tbody>${BT_TYPES.map(t => `<tr class="${t === '합계' ? 'tot' : ''}"><td data-csv="${esc(tName(t))}"><button class="lnk" data-bn-type="${esc(t)}">${esc(tName(t))}</button></td>${TMs.map(m => cellT(m, G(t, at, 0), G(t, at, 1))).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+
+  // 실적 표 2 — 기간별 (유형별: 고른 지표의 기간 × 유형, 지표별: 고른 유형의 기간 × 지표)
+  const cols = split ? BT_TYPES.map(t => ({ n: tName(t), t, m: M(A.tmet) })) : TMs.map(m => ({ n: m.n, t: A.ttype, m }));
+  h += `<section><div class="sec-h"><h2>기간별 · ${split ? esc(M(A.tmet).n) : esc(tName(A.ttype))}</h2><span class="desc">${GRAIN_N[S.grain]} · ${S.mode === 'avg' ? '일평균' : '누계'} · 칸 아래 = 전년비</span>
+    <div class="tools"><button class="btn" data-csv-for="tblBtPer" data-name="광고유형별_기간_${S.grain}">CSV</button></div></div>
+    <div class="card tbl-wrap"><table class="grid" id="tblBtPer"><thead><tr><th>${S.grain === 'month' ? '월' : S.grain === 'week' ? '주차' : '일자'}</th>${cols.map(c => `<th><b>${esc(c.n)}</b></th>`).join('')}</tr></thead>
+    <tbody>${sh.map(p => `<tr class="${p.key === at.key ? 'cur' : ''}"><td data-csv="${esc(p.label)}" title="${esc(p.range)}">${esc(p.label)}${p.partial ? ' <span class="hint">진행 중</span>' : ''}</td>${cols.map(c => cellT(c.m, G(c.t, p, 0), G(c.t, p, 1))).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+  main.innerHTML = h;
+
+  // 차트 — 연도 겹쳐보기(이번 · 전년 · 전전년)
+  const labels = sh.map(p => p.short), heads = sh.map(p => p.label);
+  const lineSets = cards.map(c => [0, 1, 2].map(k => ({ k, name: k ? `${yr(k)} (${k === 1 ? '전년' : '전전년'})` : `${yr(0)} (이번)`, values: sh.map(p => tv(c.m.k, G(c.t, p, k))) })).filter(l => l.values.some(v => v != null)));
+  let range = null;
+  if (split && A.tscale === 'same') { const vs = lineSets.slice(1).flat().flatMap(l => l.values.map(v => C.scaled(cards[0].m, v))).filter(v => v != null); if (vs.length) range = [Math.min(...vs), Math.max(...vs)]; }
+  cards.forEach((c, i) => {
+    const el = $id('btc' + i); if (!el) return;
+    yearChart(el, { metric: c.m, labels, head: heads, lines: lineSets[i], showText: labels.length <= 13, range: split && c.t !== '합계' ? range : null, label: `${c.name} 흐름` });
+  });
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-bn-type]'); if (!t || S.page !== 'bench') return;
+  S.bench.tview = 'metric'; S.bench.ttype = t.dataset.bnType; render(); document.querySelector('#main section:nth-of-type(2)')?.scrollIntoView();
+});
+
 document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t || S.page !== 'bench' || !t.dataset.bn) return;
   S.bench[t.dataset.bn] = t.dataset.bv; render(true);

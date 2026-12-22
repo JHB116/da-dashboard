@@ -31,9 +31,23 @@ METRICS = {
     '지표_순결제거래액': 'nrev',
     '지표_순결제고객수(첫구매)': 'fp',
     '지표_순결제거래액(첫구매)': 'fpr',
+    # 광고유형별 실적(광고 첫구매 대시보드와 같은 지표)용
+    '지표_UV(비회원)': 'uvn',               # 없으면 UV(전체) − UV(회원)
+    '지표_총결제고객수(첫구매)': 'fpt',      # 첫구매객수 (광고 첫구매 대시보드의 첫구매 = 총결제)
+    '지표_총결제거래액(첫구매)': 'fprt',     # 첫구매거래액
+    '지표_당년신규순결제고객수': 'nb',       # 순결제신규고객수
+    '지표_당년신규순결제거래액': 'nbr',      # 순결제신규거래액
 }
 METS = list(METRICS.values())
-WANT = [DATE, *DIMS, *METRICS]
+MEMBER_UV = '지표_UV(회원)'                 # 비회원UV 계산용 보조 컬럼(백업에는 넣지 않음)
+# 원천마다 다른 이름 (광고 첫구매 대시보드 ROW_ALIASES 와 같다)
+ALIASES = {
+    '지표_UV(비회원)': ['지표_비회원UV', '지표_UV_비회원', '지표_비회원 UV'],
+    MEMBER_UV: ['지표_회원UV', '지표_UV_회원', '지표_회원 UV'],
+    '지표_당년신규순결제고객수': ['지표_순결제고객수(당년신규)'],
+    '지표_당년신규순결제거래액': ['지표_순결제거래액(당년신규)'],
+}
+WANT = [DATE, *DIMS, *METRICS, MEMBER_UV]
 TYPES = ['브랜드검색광고', '사이트검색광고', '쇼핑검색광고', 'DA', 'DA(페이먼츠)', '메시지', 'PA']
 PAY_MEDIA = ['PAYCO', '토스']
 
@@ -49,7 +63,12 @@ WANT_KEY = {_key(c): c for c in WANT}
 def _pick(header: list) -> list:
     """원천 헤더 → WANT 순서의 열 번호(없으면 None)"""
     keys = [_key(h) for h in header]
-    return [keys.index(_key(c)) if _key(c) in keys else None for c in WANT]
+    def one(c):
+        for n in (c, *ALIASES.get(c, [])):
+            if _key(n) in keys:
+                return keys.index(_key(n))
+        return None
+    return [one(c) for c in WANT]
 
 
 def _sheets(names: list) -> list:
@@ -140,6 +159,10 @@ def prep(raw: pd.DataFrame, name: str) -> pd.DataFrame:
     df['type'] = classify(dim['at'], dim['ch'], dim['md'])
     for c, k in METRICS.items():
         df[k] = bd.to_num(raw[c])
+    # 비회원UV 칸이 비어 있고 회원UV 가 있으면 UV(전체) − UV(회원)
+    calc = (raw['지표_UV(비회원)'].isna() & raw[MEMBER_UV].notna()).to_numpy()
+    if calc.any():
+        df.loc[calc, 'uvn'] = (df['uv'] - bd.to_num(raw[MEMBER_UV]))[calc]
     bad = df['date'].isna()
     if bad.any():
         bd.log(f'  ! {name}: 날짜를 읽지 못한 행 {int(bad.sum()):,}개 제외')
@@ -154,26 +177,33 @@ def prep(raw: pd.DataFrame, name: str) -> pd.DataFrame:
 
 def build(paths) -> dict:
     paths = bd.by_mtime(paths)
-    frames, missing = [], set()
+    frames = []
     for p in paths:
         bd.log(f'[광고 전체] {Path(p).name}')
         file_parts = []
         for sh, raw, miss in iter_file(p):
-            missing |= {c for c in miss if c in METRICS}
+            # 원천에 없는 지표 = 그 시트 날짜는 '데이터 없음'(0 이 아님). 비회원UV 는 회원UV 가 있으면 계산
+            na = [METRICS[c] for c in miss if c in METRICS and not (c == '지표_UV(비회원)' and MEMBER_UV not in miss)]
+            if na:
+                bd.log(f'  ! {Path(p).name} [{sh}]: 원천에 없는 지표(이 시트 날짜는 데이터 없음) — {", ".join(c for c in miss if c in METRICS)}')
             f = prep(raw, f'{Path(p).name} [{sh}]')
-            file_parts.append(f.groupby(['date', 'type'], sort=False)[METS].sum().reset_index())
+            for m in na:
+                f[m] = float('nan')
+            file_parts.append(f.groupby(['date', 'type'], sort=False)[METS].sum(min_count=1).reset_index())
         if not file_parts:
             continue
-        f = pd.concat(file_parts, ignore_index=True).groupby(['date', 'type'])[METS].sum().reset_index()
+        f = pd.concat(file_parts, ignore_index=True).groupby(['date', 'type'])[METS].sum(min_count=1).reset_index()
         new = set(f['date'].unique())
         frames = [x[~x['date'].isin(new)] for x in frames] + [f]      # 같은 날짜는 뒤 파일
-    if missing:
-        bd.log(f'  ! 원천에 없는 지표(0으로 둠): {", ".join(sorted(missing))}')
     df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     if not len(df):
         raise ValueError('일일보고서 로우에서 읽은 데이터가 없습니다 (로우 · YY년_로우 시트 확인)')
     dates = sorted(df['date'].unique())
     full = pd.MultiIndex.from_product([dates, TYPES], names=['date', 'type'])
+    # 날짜별 '데이터 없음' 지표 — 그날 어떤 행에도 값이 없으면(원천에 컬럼이 없던 시트) 날짜 번호를 na 에
+    nad = df.groupby('date')[METS].apply(lambda x: x.isna().all())
+    na = {m: [i for i, d in enumerate(dates) if nad.loc[d, m]] for m in METS}
+    na = {m: v for m, v in na.items() if v}
     g = df.groupby(['date', 'type'])[METS].sum().reindex(full, fill_value=0)
     ad = {t: {m: [int(round(v)) for v in g.xs(t, level='type')[m]] for m in METS} for t in TYPES}
     ds = [pd.Timestamp(d).strftime('%Y-%m-%d') for d in dates]
@@ -181,4 +211,6 @@ def build(paths) -> dict:
     for y, r in by_year.iterrows():
         bd.log(f'  · {y}년: 광고비 {r["cost"]:,.0f} · 총결제거래액 {r["trev"]:,.0f}')
     bd.log(f'  · 날짜 {ds[0]} ~ {ds[-1]} ({len(ds)}일)')
-    return {'v': VERSION, 'files': [Path(p).name for p in paths], 'dates': ds, 'ad': ad}
+    for m, ix in na.items():
+        bd.log(f'  · {m}: 데이터 없는 날짜 {len(ix)}일 ({ds[ix[0]]} ~ {ds[ix[-1]]})')
+    return {'v': VERSION, 'files': [Path(p).name for p in paths], 'dates': ds, 'ad': ad, **({'na': {'ad': na}} if na else {})}
