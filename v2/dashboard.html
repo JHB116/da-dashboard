@@ -1683,10 +1683,10 @@ const adApply = () => (S.adApply && S.adApply > R.dates[0] ? S.adApply : C.iso(C
 const adDay = () => AD.days[adApply()] || {};
 const adWeek = () => { const n = C.dnum(adApply()); return C.iso(n - ((C.dow(n) + 6) % 7)); };
 async function adSet(patch) { const k = adApply(); AD.days[k] = { ...(AD.days[k] || {}), ...patch, ts: Date.now() }; if (!await adSave()) toast('브라우저 저장소를 쓸 수 없어 새로고침하면 조정 내용이 사라집니다'); }
-const adTarget = () => (((P.targets || {}).monthly_media || {}).포탈 || {})[adApply().slice(0, 7)] || null;      // 목표 파일의 그 달 포탈 목표
+const adTarget = (g = '포탈') => (((P.targets || {}).monthly_media || {})[g] || {})[adApply().slice(0, 7)] || null;      // 목표 파일의 그 달 포탈 · SNS 목표
 function adMode() {
-  const m = AD.mode || {}, t = adTarget(), file = t && t.spend > 0 && t.rev > 0 ? t.rev / t.spend * 100 : null;
-  return { mode: m.v === 'eff' ? 'eff' : 'budget', target: t, share: m.share || null, withE: !!m.withE, goal: { roas: m.roas || file, jcpa: m.jcpa || AJ.DEF.jcpa } };
+  const m = AD.mode || {}, t = adTarget(), t2 = adTarget('SNS'), file = x => (x && x.spend > 0 && x.rev > 0 ? x.rev / x.spend * 100 : null);
+  return { mode: m.v === 'eff' ? 'eff' : 'budget', target: t, targetSns: t2, share: m.share || null, withE: !!m.withE, goal: { roas: m.roas || file(t), jcpa: m.jcpa || AJ.DEF.jcpa, SNS: { roas: m.sroas || file(t2), jcpa: m.sjcpa || AJ.DEF.jcpa } } };
 }
 const adPrinciples = () => (AD.principles && AD.principles.text) || AJ.PRINCIPLES;
 function copyText(txt, msg) {
@@ -1701,7 +1701,7 @@ function adBuild() {
   const sheet = AJ.parseSheet(d.sheet, adApply()), n = C.dnum(adApply());
   if (!sheet.days.includes(n)) throw new Error(`붙여넣은 시트는 ${AJ.md(sheet.days[0])}~${AJ.md(sheet.days[sheet.days.length - 1])} 주차인데 적용일은 ${AJ.md(n)}입니다. 그 주 시트를 붙여넣거나 적용일을 바꿔 주세요`);
   const X = cache.adX || (cache.adX = AJ.indexRaw(afData() || R));
-  adT = AJ.build(sheet, X, { apply: adApply(), budget: { 카카오: w.카카오, 네이버: w.네이버 }, params: AD.params && AD.params.v, ...adMode(), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
+  adT = AJ.build(sheet, X, { apply: adApply(), budget: { 카카오: w.카카오, 네이버: w.네이버, 인스타그램: w.인스타그램 }, params: AD.params && AD.params.v, ...adMode(), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
   if (d.answer) { try { adAns = AJ.parseAnswer(adT, d.answer); } catch (e) { adErr = e.message; } }
   adCk = AJ.check(adT, adAns, d.st || {});
 }
@@ -1718,16 +1718,17 @@ function renderAdjust(main) {
   adErr = '';
   try { adBuild(); } catch (e) { adErr = e.message; adT = null; }
   const d = adDay(), w = AD.weeks[adWeek()] || {}, T = adT, st = d.st || {}, mo = adMode();
-  let h = `<div class="ad"><section><div class="sec-h"><h2>캠페인 조정</h2><span class="desc">카카오 · 네이버의 거래액확대 · 신규고객확대 · e영업. 실적은 ${esc(lastDate())}까지</span></div>`;
+  let h = `<div class="ad"><section><div class="sec-h"><h2>캠페인 조정</h2><span class="desc">카카오 · 네이버 · 인스타그램의 거래액확대 · 신규고객확대 · e영업. 실적은 ${esc(lastDate())}까지</span></div>`;
   h += `<div class="card pad"><div class="bar2"><span class="field">적용일 <input type="date" id="adApply" value="${adApply()}"></span>
     <span class="field">조정 방식</span><div class="seg" role="group" aria-label="조정 방식"><button data-ad-mode="budget" aria-pressed="${mo.mode === 'budget'}">예산 우선</button><button data-ad-mode="eff" aria-pressed="${mo.mode === 'eff'}">효율 우선</button></div>
     <span class="hint">${mo.mode === 'eff' ? '월말 예상 효율이 목표에 닿게 조정합니다. 예산은 상한으로만 씁니다' : '월 목표에서 쓴 돈을 뺀 나머지를 남은 날에 고르게 나눠 그 금액에 맞춥니다'}</span></div>
-    <div class="bar2">${mo.mode === 'eff' ? `<span class="field">목표 ROAS(거래액확대) <input type="text" class="won" data-adm="roas" value="${mo.goal.roas ? Math.round(mo.goal.roas) : ''}" placeholder="예: 500"> %</span><span class="field">목표 가입CPA(신규고객확대) <input type="text" class="won" data-adm="jcpa" value="${AJ.won(mo.goal.jcpa)}"> 원</span>` : ''}
+    <div class="bar2">${mo.mode === 'eff' ? `<span class="field">포탈 목표 ROAS(거래액확대) <input type="text" class="won" data-adm="roas" value="${mo.goal.roas ? Math.round(mo.goal.roas) : ''}" placeholder="예: 500"> %</span><span class="field">포탈 목표 가입CPA(신규고객확대) <input type="text" class="won" data-adm="jcpa" value="${AJ.won(mo.goal.jcpa)}"> 원</span><span class="field">인스타 목표 ROAS <input type="text" class="won" data-adm="sroas" value="${mo.goal.SNS.roas ? Math.round(mo.goal.SNS.roas) : ''}" placeholder="예: 300"> %</span><span class="field">인스타 목표 가입CPA <input type="text" class="won" data-adm="sjcpa" value="${AJ.won(mo.goal.SNS.jcpa)}"> 원</span>` : ''}
     <span class="field">${+adApply().slice(5, 7)}월 포탈 목표 광고비 <b>${mo.target ? AJ.won(mo.target.spend) + '원' : '없음'}</b></span>
     <label class="field"><input type="checkbox" id="adWithE"${mo.withE ? ' checked' : ''}> 이 목표에 e영업 · 브랜드비용 포함</label>
+    <span class="field">SNS 목표 광고비(인스타) <b>${mo.targetSns ? AJ.won(mo.targetSns.spend) + '원' : '없음'}</b></span>
     <span class="field">카카오 몫 <input type="text" class="won" style="width:64px" data-adm="share" value="${mo.share || ''}" placeholder="자동"> %</span></div>
-    ${mo.target ? '' : `<p class="hint">${P.targets ? '저장된 목표에 포탈 월 목표가 없습니다. ' : ''}★make_targets.bat로 목표 파일을 다시 만들어 넣으면 월 목표로 계산합니다. 그 전에는 아래 이번 주 예산을 직접 넣어 주세요.</p>`}
-    <div class="bar2">${AJ.MEDIA.map(m => `<span class="field">${m} 이번 주 예산 <input type="text" inputmode="numeric" class="won" data-adb="${m}" value="${w[m] ? AJ.won(w[m]) : ''}" placeholder="${mo.target ? '비우면 월 목표' : '거래액+신규'}"></span>`).join('')}<span class="hint">넣으면 그 매체는 월 목표 대신 이 금액을 씁니다</span></div>`;
+    ${mo.target && mo.targetSns ? '' : `<p class="hint">${P.targets ? `저장된 목표에 이 달 ${[mo.target ? '' : '포탈', mo.targetSns ? '' : 'SNS'].filter(Boolean).join(' · ')} 목표가 없습니다. ` : ''}★make_targets.bat로 목표 파일을 다시 만들어 넣으면 월 목표로 계산합니다. 그 전에는 아래 이번 주 예산을 직접 넣어 주세요.</p>`}
+    <div class="bar2">${AJ.MEDIA.map(m => `<span class="field">${m} 이번 주 예산 <input type="text" inputmode="numeric" class="won" data-adb="${m}" value="${w[m] ? AJ.won(w[m]) : ''}" placeholder="${(m === '인스타그램' ? mo.targetSns : mo.target) ? '비우면 월 목표' : '거래액+신규'}"></span>`).join('')}<span class="hint">넣으면 그 매체는 월 목표 대신 이 금액을 씁니다</span></div>`;
   if (!T || adPaste) h += `<div class="ad-in"><div><label for="adSheet">예산시트 붙여넣기</label><textarea id="adSheet" rows="7" placeholder="시트에서 제목 줄(주예산 · 비용출처 · 매체 …)부터 마지막 행까지, A열 주예산과 소진 일예산 열을 포함해 복사한 뒤 여기에 붙여넣으세요"></textarea></div>
     <div class="hint" style="align-self:center"><p>붙여넣으면 바로 읽습니다. 필터로 숨긴 행 없이 전체를 복사해야 나중에 일예산 열을 그대로 다시 붙일 수 있습니다.</p>${T ? '<button class="lnk" data-ad="nopaste">그만두기</button>' : ''}</div></div>`;
   else h += `<div class="bar2"><span>시트 ${T.rows.length}행 읽음 · 조정 대상 ${T.scope.length}행</span><button class="btn" data-ad="paste">시트 다시 붙여넣기</button></div>`;
@@ -1745,10 +1746,10 @@ function adSummary(T) {
   const tile = m => { const p = T.pools[m], v = ck.pools[m], r = (n, x, bad) => `<div class="t-r"><span>${n}</span><span class="${bad ? 'neg' : ''}"><b>${adWon(x)}</b></span></div>`;
     const r2 = (n, x) => `<div class="t-r"><span>${n}</span><span><b>${x}</b></span></div>`;
     return `<div class="tile"><div class="t-l">${m} 하루에 쓸 수 있는 금액</div><div class="t-v">${p.avail == null ? '예산 입력 필요' : `${adWon(p.avail)}<small>원</small>`}</div>${r('지금 세팅', v.cur)}${adAns ? r('제안대로면', v.plan, v.planOver) : ''}${r('승인 반영', v.done, v.over)}${r('이번 주 쓴 돈', p.spent)}${p.held + p.wait ? r('예정 · 총액 고정분', p.held + p.wait) : ''}${p.from === 'month' ? r2('월 목표 기준 몫', adPct(p.share)) : ''}${adAns && p.avail != null && (T.mode === 'eff' ? v.planOver : Math.abs(v.plan - p.avail) > T.P.unit) ? `<div style="margin-top:6px"><button class="btn" data-ad-fit="${m}">제안 합계를 예산에 맞추기</button></div>` : ''}</div>`; };
-  const M = T.month, line = (n, x, c = '') => `<div class="t-r"><span>${n}</span><span class="${c}"><b>${x}</b></span></div>`;
-  const mTile = !M.target ? '' : `<div class="tile"><div class="t-l">${M.m}월 포탈 목표 소진율</div><div class="t-v">${adPct(M.burn)}</div>${line('날짜 진행', adPct(M.pace))}${line('목표', adWon(M.target))}${line('쓴 돈', adWon(M.spent))}${line(M.gap >= 0 ? '계획보다 덜 쓴 돈' : '계획보다 더 쓴 돈', adWon(Math.abs(M.gap)))}${line(`남은 ${M.remain}일 하루 금액`, adWon(M.day))}${line('처음 계획의 하루 금액', adWon(M.even))}</div>`;
+  const line = (n, x, c = '') => `<div class="t-r"><span>${n}</span><span class="${c}"><b>${x}</b></span></div>`;
+  const mTile = AJ.groupsOn(T).map(g => T.months[g.key]).map(M => !M.target ? '' : `<div class="tile"><div class="t-l">${M.m}월 ${M.key} 목표 소진율</div><div class="t-v">${adPct(M.burn)}</div>${line('날짜 진행', adPct(M.pace))}${line('목표', adWon(M.target))}${line('쓴 돈', adWon(M.spent))}${line(M.gap >= 0 ? '계획보다 덜 쓴 돈' : '계획보다 더 쓴 돈', adWon(Math.abs(M.gap)))}${line(`남은 ${M.remain}일 하루 금액`, adWon(M.day))}${line('처음 계획의 하루 금액', adWon(M.even))}</div>`).join('');
   const gv = (x, v) => (x.k === 'roas' ? adPct(v) : adWon(v)), gTile = T.mode !== 'eff' ? '' : ck.goal.now.map((x, i) => { const a = ck.goal.plan[i], b = ck.goal.done[i], c = y => (y.ok === false ? 'neg' : '');
-    return x.goal == null || !x.cost ? '' : `<div class="tile"><div class="t-l">${x.src} ${x.k === 'roas' ? 'ROAS' : '가입CPA'} 목표</div><div class="t-v">${gv(x, x.goal)}</div>${line('이달 지금까지', gv(x, x.now))}${line('지금 세팅대로면 월말', gv(x, x.proj), c(x))}${line('남은 기간에 필요한 효율', gv(x, x.need))}${adAns ? line('제안대로면 월말', gv(a, a.proj), c(a)) : ''}${line('승인 반영 월말', gv(b, b.proj), c(b))}</div>`; }).join('');
+    return x.goal == null || !x.cost ? '' : `<div class="tile"><div class="t-l">${x.grp} ${x.src} ${x.k === 'roas' ? 'ROAS' : '가입CPA'} 목표</div><div class="t-v">${gv(x, x.goal)}</div>${line('이달 지금까지', gv(x, x.now))}${line('지금 세팅대로면 월말', gv(x, x.proj), c(x))}${line('남은 기간에 필요한 효율', gv(x, x.need))}${adAns ? line('제안대로면 월말', gv(a, a.proj), c(a)) : ''}${line('승인 반영 월말', gv(b, b.proj), c(b))}</div>`; }).join('');
   let h = `<section><div class="sec-h"><h2>오늘 요약</h2><span class="desc">${AJ.md(T.apply)} 적용 · ${AJ.md(T.end)}까지 ${T.remain}일 · 금액은 하루 기준</span></div><div class="tiles">${gTile}${mTile}${AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)).map(tile).join('')}
     <div class="tile"><div class="t-l">시트와 로우 연결</div><div class="t-v">${L.rate == null ? '–' : Math.round(L.rate) + '%'}</div><div class="t-r"><span>집행한 행</span><span><b>${L.ok} / ${L.need}</b></span></div>${L.shared.length ? `<div class="t-r"><span>옆 그룹과 실적이 섞인 행</span><span><b>${L.shared.map(r => r.id).join(', ')}</b></span></div>` : ''}</div></div>`;
   if (ck.caps.length) h += `<div class="grp">기획전별로 받은 총액</div><div class="card tbl-wrap"><table class="grid"><thead><tr><th><b>기획전</b></th><th><b>비용출처</b></th><th><b>받은 총액</b></th><th><b>쓴 돈</b></th><th><b>남은 돈</b></th><th><b>지금 세팅대로 더 쓸 돈</b></th><th><b>제안대로면</b></th><th><b>승인 반영</b></th><th><b>행별 총액(시트 A열)</b></th><th></th></tr></thead><tbody>${ck.caps.map(({ c, plan, done, over, planOver }) => { const now = AJ.check(T, null, {}).caps.find(x => x.c === c).plan;
@@ -1776,7 +1777,7 @@ function adTable(T, st) {
     const a = adAns && adAns.rows.get(r.id), s = st[r.id] || {}, v = s.s === 'hold' ? r.cur : s.v != null ? s.v : a ? a.budget : r.cur, can = r.state === 'run' || r.state === 'off', hs = hist.get(r.id);
     const dir = a && a.budget !== r.cur ? (a.budget > r.cur ? 'up' : 'dn') : '';
     const isNew = r.src === '신규고객확대';
-    return `<tr class="${a && a.budget !== r.cur ? 'chg' : ''}"><td class="nm2"><span class="ad-id">${r.id}</span>${esc(r.name || r.grp)}<span class="sub">${esc(r.grp)} · ${esc(r.pno)}</span></td><td>${esc(r.product)}<span class="sub">${esc(r.src)}</span></td>
+    return `<tr class="${a && a.budget !== r.cur ? 'chg' : ''}"><td class="nm2"><span class="ad-id">${r.id}</span>${esc(r.name || r.grp)}<span class="sub">${esc(r.grp)}${r.pno ? ' · ' + esc(r.pno) : ''}</span></td><td>${esc(r.product)}<span class="sub">${esc(r.src)}</span></td>
       <td>${{ run: '집행중', off: '꺼짐', wait: '예정', done: '종료' }[r.state]}${r.fixed ? '<span class="sub">총액 고정</span>' : ''}</td><td>${adWon(r.t1.cost)}<span class="sub">${r.burn == null ? '–' : adPct(r.burn)}</span></td>
       <td>${adPct(r.k7.roas)}<span class="sub">직전 ${adPct(r.kp.roas)}</span></td><td>${isNew ? adWon(r.k7.jcpa) : '–'}<span class="sub">${isNew ? adWon(r.k7.fcpa) : ''}</span></td>
       <td>${r.cur ? adWon(r.cur) : '–'}</td><td title="${esc(r.why)}">${r.state !== 'run' ? '–' : r.ref ? adWon(r.ref) : 'OFF'}</td><td class="${dir}"><b>${a ? (a.budget ? adWon(a.budget) : 'OFF') : '–'}</b></td>

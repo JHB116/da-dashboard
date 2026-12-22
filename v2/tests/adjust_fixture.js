@@ -15,7 +15,8 @@ const ROWS = [
   ['', '거래액확대', '네이버', '스마트채널', '가을여성페스타', '가을여성(ADID)', '2001', '900001', '집행중', ['100,000']],
   ['', '거래액확대', '네이버', '홈피드', '골프연합전', '골프(ADID)', '2002', '900002', '집행중', ['50,000']],
   ['400,000', 'e영업', '네이버', '홈피드', '패밀리세일(여성)', '브랜드여성(ADID)', '2003', '900003', 'OFF', ['OFF']],
-  ['', '거래액확대', '인스타그램', '카탈로그', '카탈로그A', '카탈로그A', '', '-', '집행중', ['210,000']],
+  ['', '거래액확대', '인스타그램', '카탈로그', '브랜드가_카탈로그', '브랜드가_카탈로그', '', '-', '집행중', ['210,000']],
+  ['', '거래액확대', '인스타그램', '이미지', '가을여성페스타', '가을여성페스타', '', '900001', '집행중', ['50,000']],
 ];
 function sheet(rows = ROWS) {
   const pad = a => Array.from({ length: 7 }, (_, i) => a[i] || '');
@@ -36,14 +37,18 @@ const RAW = [
   ['네이버', '스마트채널', '거래액확대', 900001, '가을여성페스타', '가을여성_200(ADID)', 100000, 5],
   ['네이버', '홈피드', '거래액확대', 900002, '골프연합전', '골프_피드(ADID)', 50000, 4],
   ['네이버', '홈피드', 'e영업/정산제외', 900003, '패밀리세일(여성)', '브랜드여성(ADID)', 30000, 2],
-  ['페이스북', '전환', '거래액확대', 900001, 'x', 'x', 70000, 3],
+  ['페이스북', '전환', '거래액확대', '', '브랜드가_카탈로그', '브랜드가_DPA', 230000, 4],
+  ['페이스북', '전환', '거래액확대', 900001, '가을여성페스타', '가을여성_피드이미지', 40000, 2],
+  ['페이스북', '전환', '거래액확대', 900088, '다른행사', '다른행사_이미지', 30000, 3],
+  ['유튜브', '영상', '거래액확대', '', '브랜딩', '브랜딩', 20000, 1],
 ];
 function raw(from = '2026-12-01', to = '2026-12-21') {
   const a = C.dnum(from), n = C.dnum(to) - a + 1, dates = Array.from({ length: n }, (_, i) => C.iso(a + i));
   const col = { md: 0, pr: 1, src: 2, pno: 3, sub: 4, afn: 5 }, dims = {}, f = { d: [] };
   for (const [k, i] of Object.entries(col)) { dims[k] = [...new Set(RAW.map(r => String(r[i])))]; f[k] = []; }
+  dims.ch = ['포탈', 'SNS']; f.ch = [];
   dims.camp = ['캠페인']; f.camp = []; for (const m of [...Object.keys(BASE), 'cost', 'nrev', 'trev']) f[m] = [];
-  dates.forEach((_, d) => RAW.forEach(r => { f.d.push(d); f.camp.push(0); for (const [k, i] of Object.entries(col)) f[k].push(dims[k].indexOf(String(r[i]))); for (const m in BASE) f[m].push(BASE[m]); f.cost.push(r[6]); f.nrev.push(r[6] * r[7]); f.trev.push(r[6] * r[7]); }));
+  dates.forEach((_, d) => RAW.forEach(r => { f.d.push(d); f.camp.push(0); f.ch.push(/페이스북|유튜브/.test(r[0]) ? 1 : 0); for (const [k, i] of Object.entries(col)) f[k].push(dims[k].indexOf(String(r[i]))); for (const m in BASE) f[m].push(BASE[m]); f.cost.push(r[6]); f.nrev.push(r[6] * r[7]); f.trev.push(r[6] * r[7]); }));
   return { dates, dims, f, n: f.d.length };
 }
 module.exports = { sheet, raw, ROWS, RAW };

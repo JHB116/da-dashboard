@@ -6,16 +6,16 @@ const req = createRequire(import.meta.url);
 const C = req('../calc.js'), A = req('../adjust.js'), F = req('./adjust_fixture.js');
 
 const X = () => A.indexRaw(C.prepare(F.raw()));
-const build = (o = {}, text = F.sheet()) => A.build(A.parseSheet(text, '2026-12-22'), o.X || X(), { apply: '2026-12-22', budget: { 카카오: 2500000, 네이버: 1050000 }, ...o });
+const build = (o = {}, text = F.sheet()) => A.build(A.parseSheet(text, '2026-12-22'), o.X || X(), { apply: '2026-12-22', budget: { 카카오: 2500000, 네이버: 1050000, 인스타그램: 2000000 }, ...o });
 const ans = (T, o) => A.parseAnswer(T, '오늘은 …\n```json\n' + JSON.stringify(o) + '\n```\n끝');
 const row = (T, id) => T.scope.find(r => r.id === id);
 const okAll = a => Object.fromEntries([...a.rows.keys(), ...a.ideas.map(x => 'i' + x.i)].map(k => [k, { s: 'ok' }]));
 
 test('시트 읽기: 제목 줄 위 행 · 빈 줄 · 담당자 열 · 연도', () => {
   const s = A.parseSheet(F.sheet(), '2026-12-22');
-  assert.equal(s.rows.length, 11); assert.equal(s.lines, 12); assert.equal(s.days.length, 7);
+  assert.equal(s.rows.length, 12); assert.equal(s.lines, 13); assert.equal(s.days.length, 7);
   assert.equal(C.iso(s.days[0]), '2026-12-21');
-  assert.deepEqual(s.rows.map(r => r.id), ['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07', 'N01', 'N02', 'N03', 'X01']);
+  assert.deepEqual(s.rows.map(r => r.id), ['K01', 'K02', 'K03', 'K04', 'K05', 'K06', 'K07', 'N01', 'N02', 'N03', 'I01', 'I02']);
   assert.ok(!s.text.includes('담당자A') && !s.text.includes('체크'));
   assert.deepEqual(A.parseSheet(s.text, '2026-12-22').rows, s.rows);      // 저장한 글을 다시 읽어도 같다
   assert.equal(C.iso(A.parseSheet(F.sheet().replaceAll('12/21/월', '1/2/토'), '2026-12-30').days[0]), '2027-01-02');
@@ -91,7 +91,7 @@ test('답 읽기: 코드블록 없이도 · 끝 쉼표 · 모르는 행 · 깨�
 test('내보내기: 시트 줄 순서 · 빈 줄 · 대상 아닌 행 유지', () => {
   const T = build(), a = ans(T, { rows: [{ id: 'K03', budget: 130000 }, { id: 'K04', budget: 0 }, { id: 'K07', budget: 50000 }] }), st = okAll(a), ck = A.check(T, a, st);
   const col = A.sheetColumn(T, ck, false).split('\n');
-  assert.deepEqual(col, ['50,000', '50,000', '130,000', 'OFF', '', '93,333', '50,000', '', '100,000', '50,000', 'OFF', '']);
+  assert.deepEqual(col, ['50,000', '50,000', '130,000', 'OFF', '', '93,333', '50,000', '', '100,000', '50,000', 'OFF', '210,000', '50,000']);
   const all = A.sheetColumn(T, ck, true).split('\n').map(l => l.split('\t'));
   assert.deepEqual(all[6], ['50,000', '50,000', '', '', '', '']); assert.deepEqual(all[4], ['', '', '50,000', '', '', '']); assert.equal(all[2][5], '130,000');
   const msg = A.agency(T, ck); assert.match(msg, /100,000원 → 130,000원/); assert.match(msg, /OFF/);
@@ -106,6 +106,26 @@ test('지난 조정의 전후 실적 · 기록 합치기', () => {
   assert.equal(h.now, 'K03'); assert.ok(h.before > 0 && h.afterDays === 3);
   const m = A.mergeStore({ days: { d1: { ts: 1, memo: 'a' } }, weeks: { w: { ts: 5, 카카오: 1 } } }, { days: { d1: { ts: 2, memo: 'b' } }, weeks: { w: { ts: 1, 카카오: 2 } }, principles: { ts: 1, text: 'p' } });
   assert.equal(m.days.d1.memo, 'b'); assert.equal(m.weeks.w.카카오, 1); assert.equal(m.principles.text, 'p');
+});
+test('인스타그램: 카탈로그는 이름으로, 나머지는 기획전번호로 잇고 못 이은 로우는 알려 준다', () => {
+  const T = build();
+  assert.equal(row(T, 'I01').t1.cost, 230000); assert.equal(row(T, 'I02').t1.cost, 40000);
+  assert.deepEqual(T.linked.extra.filter(x => x.media === '인스타그램').map(x => [x.pno, x.cost]), [['900088', 30000]]);
+  assert.ok(T.linked.other.some(x => /유튜브/.test(x.name)));
+  const T2 = build({}, F.sheet().replaceAll('브랜드가_카탈로그', '없는브랜드_카탈로그'));
+  assert.equal(row(T2, 'I01').idx.length, 0); assert.match(T2.linked.bad[0].hint, /브랜드가/);
+});
+test('인스타그램: SNS 월 목표와 효율 목표를 포탈과 따로 본다', () => {
+  const o = { budget: {}, target: { spend: 14000000 }, targetSns: { spend: 9000000 } }, T = build(o), S = T.months.SNS, P = build({ ...o, targetSns: null });
+  assert.equal(S.spent, 320000 * 21); assert.equal(S.day, (9000000 - 320000 * 21) / 10);        // 유튜브 등 다른 SNS 가 쓴 돈도 뺀다
+  assert.equal(T.pools.인스타그램.avail, Math.floor(S.day));
+  assert.equal(T.pools.카카오.avail, P.pools.카카오.avail); assert.equal(P.pools.인스타그램.avail, null);
+  const E = build({ mode: 'eff', goal: { roas: 100, SNS: { roas: 900 } } }), g = A.project(E, r => r.cur);
+  assert.equal(g.find(x => x.grp === '포탈' && x.k === 'roas').ok, true); assert.equal(g.find(x => x.grp === 'SNS' && x.k === 'roas').ok, false);
+  assert.ok(row(E, 'I02').ref < row(E, 'I02').cur); assert.ok(row(E, 'K03').ref >= row(E, 'K03').cur);
+  const p = A.prompt(T); assert.match(p, /12월 SNS 목표/); assert.match(p, /\nI01\|인스타그램 카탈로그/); assert.ok(!/NaN|undefined|Infinity/.test(p));
+  const a = ans(T, { ideas: [{ title: 'x', src: '거래액확대', pno: '900002', product: '이미지', budget: 500000 }] });
+  assert.match(A.check(T, a, okAll(a)).errors.join(), /인스타그램/);
 });
 test('예산 우선: 월 목표 − 쓴 돈 − 예정분을 남은 날에 고르게, 매체 몫 합 = 하루 금액', () => {
   const o = { budget: {}, target: { spend: 14000000, rev: 70000000 } }, T = build(o), M = T.month;

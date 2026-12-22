@@ -3,13 +3,16 @@
  * 나누는 원칙: 계산(시트 읽기 · 로우 연결 · 남은 예산 · 검산)은 여기서, 판단(증감 · 지면 켜기 · 타겟 · 소재)은 Claude 가 한다.
  *  - '참고안'은 규칙으로 낸 비교용 숫자일 뿐이고 Claude 의 제안을 제한하지 않는다. 막는 것은 예산 한도와 최소 일예산뿐이다.
  *  - 방식: 예산 우선 = 월 목표 광고비에서 쓴 돈을 뺀 나머지를 남은 날에 고르게 / 효율 우선 = 월말 예상 효율이 목표에 닿게 (예산은 상한)
- *  - 카카오 · 네이버의 거래액확대 · 신규고객확대 = 매체별 주예산 안에서, e영업 · 브랜드비용 = 기획전별로 받은 총액(시트 A열 합) 안에서
+ *  - 예산은 둘로 나눠 센다: 카카오 · 네이버 = 포탈 월 목표, 인스타그램 = SNS 월 목표. 서로 옮기지 않는다
+ *  - 카카오 · 네이버 · 인스타그램의 거래액확대 · 신규고객확대 = 매체별 주예산 안에서, e영업 · 브랜드비용 = 기획전별로 받은 총액(시트 A열 합) 안에서
  */
 (function (root) {
   'use strict';
   const C = root.DaCalc || (typeof require !== 'undefined' ? require('./calc.js') : null);
-  const PRODUCTS = [['카카오', '디스플레이'], ['카카오', '비즈보드'], ['네이버', '스마트채널'], ['네이버', '홈피드']];
-  const MEDIA = ['카카오', '네이버'];
+  const PRODUCTS = [['카카오', '디스플레이'], ['카카오', '비즈보드'], ['네이버', '스마트채널'], ['네이버', '홈피드'], ['인스타그램', '카탈로그'], ['인스타그램', '이미지'], ['인스타그램', '동영상']];
+  const IG = '인스타그램', MEDIA = ['카카오', '네이버', IG];
+  const GROUPS = [{ key: '포탈', media: ['카카오', '네이버'] }, { key: 'SNS', media: [IG] }];      // 월 목표와 효율 목표를 따로 보는 묶음
+  const PLACES = [...PRODUCTS.slice(0, 4), [IG, '']];      // 지면 운영표의 칸 — 인스타그램은 소재 형태를 가르지 않는다
   const POOL = ['거래액확대', '신규고객확대'];          // 매체별 주예산을 나눠 쓰는 비용출처
   const DEF = { min: 30000, unit: 1000, minDays: 3, minCost: 100000, prior: 100000, up: 1.3, down: 0.7, off: 0.5, offRoas: 250, step: 30, burn: 90, jcpa: 50000, fcpa: 450000, momentX: 3 };
   const PARAM_NAME = { min: '최소 일예산(원)', minDays: '판단 보류: 집행일 미만', minCost: '판단 보류: 누적 광고비 미만(원)', up: '증액: 평균 ROAS의 몇 배 이상', down: '감액: 평균 ROAS의 몇 배 미만', off: 'OFF 후보: 평균의 몇 배 미만', offRoas: 'OFF 후보: ROAS(%) 미만', step: '증감 폭(%)', burn: '증액: 소진율(%) 이상', jcpa: '신규: 가입CPA 이하(원)', fcpa: '신규: 첫구매CPA 이하(원)', momentX: '신규: 디스플레이 가입CPA가 비즈보드의 몇 배면 OFF 후보' };
@@ -28,12 +31,13 @@
   const md = n => { const d = C.iso(n); return `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${C.WD[C.dow(n)]})`; };
 
   // ── 이름 맞추기 ─────────────────────────────────────────────────────
-  function mediaOf(v) { const s = sq(v); return s.includes('카카오') ? '카카오' : s.includes('네이버') ? '네이버' : null; }
+  function mediaOf(v) { const s = sq(v); return s.includes('카카오') ? '카카오' : s.includes('네이버') ? '네이버' : /인스타|페이스북|페북|메타|instagram|facebook|meta|^(sns|ig|fb)$/i.test(s) ? IG : null; }
   // 시트의 '디스플레이' = 로우의 '모먼트' 또는 '디스플레이'
   function productOf(media, text) {
     const s = sq(text);
     if (media === '카카오') return s.includes('비즈보드') ? '비즈보드' : /모먼트|디스플레이/.test(s) ? '디스플레이' : null;
     if (media === '네이버') return s.includes('스마트채널') ? '스마트채널' : s.includes('홈피드') ? '홈피드' : null;
+    if (media === IG) return /카탈로그|catalog|dpa/i.test(s) ? '카탈로그' : /영상|릴스|reels|video/i.test(s) ? '동영상' : /이미지|image/i.test(s) ? '이미지' : null;
     return null;
   }
   function srcOf(v) {
@@ -93,8 +97,8 @@
       const media = mediaOf(last.md), src = srcOf(last.src);
       const row = { line, media: media || last.md || '', product: media ? productOf(media, last.pr) || last.pr : last.pr, src: src || last.src || '', sub: g(c.sub), grp: g(c.grp), gid: g(c.gid).replace(/\D/g, ''), pno: pnoOf(g(c.pno)), status: g(c.st),
         total: c.a < 0 ? null : money(g(c.a)), set: set.map(d => g(d.i)) };
-      row.scope = !!(media && productOf(media, last.pr) && src && row.pno);
-      const p = media === '카카오' ? 'K' : media === '네이버' ? 'N' : 'X';
+      row.scope = !!(media && src && (media === IG || (productOf(media, last.pr) && row.pno)));      // 인스타그램 카탈로그는 기획전번호가 없다
+      const p = media === '카카오' ? 'K' : media === '네이버' ? 'N' : media === IG ? 'I' : 'X';
       cnt[p] = (cnt[p] || 0) + 1; row.id = p + String(cnt[p]).padStart(2, '0');
       row.key = [row.media, row.product, row.src, row.pno, sq(row.grp), sq(row.sub)].join('|');
       rows.push(row);
@@ -119,6 +123,7 @@
   const zero = () => { const o = { days: 0 }; for (const m of MET) o[m] = 0; return o; };
   function indexRaw(ds) {
     const D = k => ds.dims[k] || [''], at = (k, i) => (ds.dims[k] ? ds.f[k][i] : 0);
+    const sns = new Map(), isSns = D('ch').map(v => sq(v).toLowerCase() === 'sns'), igMemo = new Map();
     const mdv = D('md').map(mediaOf), srcv = D('src').map(srcOf), pnov = D('pno').map(pnoOf);
     const free = k => D(k).map(v => sq(v).includes('무상캐시'));
     const fr = ['camp', 'sub', 'afn'].map(k => [k, free(k)]);
@@ -126,17 +131,24 @@
     const lab = { afn: D('afn'), sub: D('sub'), camp: D('camp'), af: D('af') };
     for (let i = 0; i < ds.n; i++) {
       const m = mdv[at('md', i)];
-      if (!m || fr.some(([k, f]) => f[at(k, i)])) continue;      // 카카오 무상캐시 정산 행은 성과 판단에서 뺀다
+      if (fr.some(([k, f]) => f[at(k, i)])) continue;            // 카카오 무상캐시 정산 행은 성과 판단에서 뺀다
+      const s0 = srcv[at('src', i)];
+      if (s0 && (m === IG || (!m && isSns[at('ch', i)]))) { let l = sns.get(s0); if (!l) sns.set(s0, l = []); l.push(i); }      // SNS 월 목표에서 쓴 돈 = 인스타그램 외 SNS 매체도 포함
+      if (!m) { if (s0 && isSns[at('ch', i)]) { const k = `SNS ${D('md')[at('md', i)]}`; other.set(k, (other.get(k) || 0) + ds.f.cost[i]); } continue; }
       const a = at('md', i), b = at('pr', i), pk = a * 100003 + b;
       let p = prMemo.get(pk);
       if (p === undefined) prMemo.set(pk, p = productOf(m, D('pr')[b]) || productOf(m, D('md')[a]));
-      const s = srcv[at('src', i)];
+      const s = s0;
+      if (m === IG && !p) {                                       // 상품 칸으로 모르면 캠페인 · 소재 이름에서 읽고, 그래도 모르면 '기타'
+        const q = [at('afn', i), at('sub', i), at('camp', i)], qk = q.join('|');
+        p = igMemo.get(qk); if (!p) igMemo.set(qk, p = productOf(m, [lab.afn[q[0]], lab.sub[q[1]], lab.camp[q[2]]].join(' ')) || '기타');
+      }
       if (!p || !s) { if (s) { const k = `${m} ${D('pr')[b]}`; other.set(k, (other.get(k) || 0) + ds.f.cost[i]); } continue; }
       const k = `${m}|${p}|${s}|${pnov[at('pno', i)]}`;
       let l = by.get(k); if (!l) by.set(k, l = []);
       l.push(i);
     }
-    return { ds, by, lab, at, other };
+    return { ds, by, lab, at, other, sns };
   }
   function total(X, idx, a, b) {
     const { ds } = X, o = zero(), days = new Set();
@@ -150,7 +162,7 @@
   // 시트 행 ↔ 로우: 매체 · 상품 · 비용출처 · 기획전번호. 같은 키의 행이 여럿이면 타겟 표기 · 하위캠페인명 · 그룹 이름으로 가른다
   function link(X, rows) {
     const groups = new Map();
-    for (const r of rows) { r.idx = []; r.shared = false; if (!r.scope) continue; const k = [r.media, r.product, r.src, r.pno].join('|'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    for (const r of rows) { r.idx = []; r.shared = false; if (!r.scope || r.media === IG) continue; const k = [r.media, r.product, r.src, r.pno].join('|'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     for (const [k, rs] of groups) {
       const l = X.by.get(k) || [];
       if (rs.length === 1) { rs[0].idx = l.slice(); continue; }
@@ -175,6 +187,30 @@
     }
   }
 
+  // 인스타그램: 기획전번호가 같으면 그 행, 번호가 없는 행(카탈로그 등)은 이름이 들어 있는 로우. 소재 형태를 양쪽 다 알면 같아야 한다
+  const igCore = v => core(v).replace(/카탈로그|catalog|dpa|[_\-·]/gi, '');
+  function linkIg(X, rows) {
+    const rs = rows.filter(r => r.scope && r.media === IG), used = new Set(), memo = new Map();
+    for (const [k, l] of X.by) {
+      const [m, p, s, pno] = k.split('|'); if (m !== IG) continue;
+      const cand = rs.filter(r => r.src === s && (p === '기타' || !productOf(IG, r.product) || r.product === p)); if (!cand.length) continue;
+      for (const i of l) {
+        const ids = [X.at('afn', i), X.at('sub', i), X.at('camp', i)], mk = k + ids.join('|'); let to = memo.get(mk);
+        if (!to) {
+          const all = sq(['afn', 'sub', 'camp'].map((n, j) => X.lab[n][ids[j]] || '').join('|')).toLowerCase().replace(/[_\-·]/g, '');
+          const sc = cand.map(r => {
+            const hit = [...new Set([igCore(r.grp), igCore(r.sub)])].filter(x => x.length > 1 && all.includes(x)), n = Math.max(0, ...hit.map(x => x.length));
+            if (r.pno && pno) return r.pno === pno ? 100 + n : 0;
+            return n;                                              // 긴 이름이 맞은 쪽을 먼저
+          });
+          const best = Math.max(...sc); to = best > 0 ? cand.filter((r, j) => sc[j] === best) : []; memo.set(mk, to);
+        }
+        for (const r of to) { r.idx.push(i); if (to.length > 1) r.shared = true; }
+        if (to.length) used.add(i);
+      }
+    }
+    return used;
+  }
   function signals(X, r, y, setY) {
     const s = [], a = r.t7, b = r.p7, d = r.t1, k = r.k7, q = r.kp;
     if (a.imp >= 5000 && b.imp >= 5000 && k.ctr < q.ctr * 0.8) s.push('CTR 저하');
@@ -198,8 +234,8 @@
   }
 
   // ── 하루치 계산 묶음 ────────────────────────────────────────────────
-  // opt = {apply: 'YYYY-MM-DD', budget: {카카오, 네이버} 이번 주 예산(직접 넣은 것), params, logs: 지난 확정 이력,
-  //        mode: 'budget'|'eff', target: {spend, rev} 포탈 월 목표, share: 카카오 몫(%), withE: 목표에 e영업 · 브랜드비용 포함, goal: {roas(%), jcpa(원)}}
+  // opt = {apply: 'YYYY-MM-DD', budget: {카카오, 네이버, 인스타그램} 이번 주 예산(직접 넣은 것), params, logs: 지난 확정 이력,
+  //        mode: 'budget'|'eff', target: {spend, rev} 포탈 월 목표, targetSns: SNS 월 목표, share: 카카오 몫(%), withE: 목표에 e영업 · 브랜드비용 포함, goal: {roas(%), jcpa(원), SNS: {roas, jcpa}}}
   function build(sheet, X, opt = {}) {
     const P = { ...DEF, ...(opt.params || {}) }, dl = X.ds.dates.length ? X.ds.dn[X.ds.dates.length - 1] : -1;
     const lastN = Math.max(dl, ...Array.from(X.ds.dn));
@@ -209,7 +245,7 @@
     const gap = []; for (let n = Math.max(mon, lastN + 1); n < apply; n++) gap.push(n);   // 로우가 아직 없는 날 = 세팅대로 쓴 것으로 본다
     const rows = sheet.rows, scope = rows.filter(r => r.scope);
     for (const r of rows) r.fixed = r.total != null || r.src === 'e영업' || r.src === '브랜드비용';
-    link(X, rows);
+    link(X, rows); const igUsed = linkIg(X, rows);
     for (const r of scope) {
       const plan = sheet.days.map(n => planOn(sheet, r, n)), i0 = sheet.days.indexOf(apply);
       r.plan = plan; r.cur = plan[i0] || 0;
@@ -230,16 +266,17 @@
     // 상품 × 비용출처 평균 (그 상품의 로우 전체, 최근 7일 · 28일)
     const avg = {};
     for (const [m, p] of PRODUCTS) for (const s of [...POOL, 'e영업']) { const l = collect(X, k => k[0] === m && k[1] === p && k[2] === s); avg[`${m}|${p}|${s}`] = { k7: kpi(total(X, l, y - 6, y)), k28: kpi(total(X, l, y - 27, y)) }; }
+    for (const s of [...POOL, 'e영업']) { const l = collect(X, k => k[0] === IG && k[2] === s); avg[`${IG}||${s}`] = { k7: kpi(total(X, l, y - 6, y)), k28: kpi(total(X, l, y - 27, y)) }; }
     // 총액이 정해진 묶음 = 비용출처 × 기획전번호. A열 값의 합이 그 기획전에 받은 총액
     const caps = new Map();
     for (const r of scope) if (r.fixed) {
-      const k = `${r.src}|${r.pno}`; r.cap = k;
+      const k = `${r.src}|${r.pno || r.id}`; r.cap = k;
       let c = caps.get(k); if (!c) caps.set(k, c = { key: k, src: r.src, pno: r.pno, name: '', rows: [], total: 0, blank: 0 });
       c.rows.push(r); if (r.total == null) c.blank++; else c.total += r.total;
     }
     for (const c of caps.values()) {
       c.name = c.rows[0].name.replace(/\([^)]*\)$/, '');
-      const l = POOL.includes(c.src) ? [...new Set(c.rows.flatMap(r => r.idx))] : collect(X, k => k[2] === c.src && k[3] === c.pno);
+      const l = POOL.includes(c.src) || !c.pno ? [...new Set(c.rows.flatMap(r => r.idx))] : collect(X, k => k[2] === c.src && k[3] === c.pno);
       c.spent = total(X, l, mon, Math.min(lastN, apply - 1)).cost + sum(gap, n => sum(c.rows, r => planOn(sheet, r, n)));
       c.rest = c.total - c.spent;
       c.left = Math.max(1, ...c.rows.map(r => r.left));
@@ -256,27 +293,28 @@
       const wait = sum(rs.filter(r => !r.fixed && r.state === 'wait'), r => sum(r.plan.slice(sheet.days.indexOf(apply)), v => v));
       pools[m] = { media: m, budget: b, from: b == null ? '' : 'week', spent, held, wait, avail: b == null ? null : Math.max(0, Math.floor((b - spent - held - wait) / remain)), cur: sum(rs.filter(r => !r.fixed && r.state === 'run'), r => r.cur) };
     }
-    const month = monthPlan({ X, apply, lastN, gap, scope, sheet, pools, caps: [...caps.values()] }, opt);
-    const T = { mode: opt.mode === 'eff' ? 'eff' : 'budget', month, goal: opt.goal || {}, sheet, X, P, rows, scope, avg, caps: [...caps.values()], pools, mon, end, apply, remain, y, lastN, gap, logs: opt.logs || [] };
+    const months = {}; for (const g of GROUPS) months[g.key] = monthPlan(g, { X, apply, lastN, gap, scope, sheet, pools, caps: [...caps.values()] }, opt);
+    const T = { mode: opt.mode === 'eff' ? 'eff' : 'budget', months, month: months.포탈, igUsed, goal: opt.goal || {}, sheet, X, P, rows, scope, avg, caps: [...caps.values()], pools, mon, end, apply, remain, y, lastN, gap, logs: opt.logs || [] };
     reference(T);
     T.linked = linkReport(T); T.alerts = alerts(T);
     return T;
   }
 
   // 월 목표 광고비 → 남은 날에 고르게. 이번 주 예산을 직접 넣은 매체는 그 금액을 쓰고, 나머지 매체가 월 목표의 남은 몫을 가진다
-  function monthPlan({ X, apply, lastN, gap, scope, sheet, pools, caps }, opt) {
+  function monthPlan(g, { X, apply, lastN, gap, scope, sheet, pools, caps }, opt) {
     const d = C.iso(apply), y = +d.slice(0, 4), m = +d.slice(5, 7), start = C.dnum(d.slice(0, 8) + '01'), dim = C.monthDays(y, m), end = start + dim - 1, remain = end - apply + 1;
-    const to = Math.min(lastN, apply - 1), sel = s => total(X, collect(X, k => k[2] === s), start, to), bySrc = {};
-    for (const s of POOL) { bySrc[s] = sel(s); bySrc[s].cost += sum(gap.filter(n => n >= start), n => sum(scope.filter(r => r.src === s), r => planOn(sheet, r, n))); }
-    const out = { ym: d.slice(0, 7), m, dim, remain, passed: dim - remain, bySrc, target: opt.target && opt.target.spend > 0 ? opt.target.spend : null, full: X.ds.dn.length > 0 && X.ds.dn[0] <= start };
+    const to = Math.min(lastN, apply - 1), port = g.key === '포탈', sel = s => total(X, port ? collect(X, k => g.media.includes(k[0]) && k[2] === s) : X.sns.get(s) || [], start, to), bySrc = {};
+    const tgt = port ? opt.target : opt.targetSns, withE = port && opt.withE, mine = (s, n) => sum(scope.filter(r => r.src === s && g.media.includes(r.media)), r => planOn(sheet, r, n));
+    for (const s of POOL) { bySrc[s] = sel(s); bySrc[s].cost += sum(gap.filter(n => n >= start), n => mine(s, n)); }
+    const out = { key: g.key, ym: d.slice(0, 7), m, dim, remain, passed: dim - remain, bySrc, target: tgt && tgt.spend > 0 ? tgt.spend : null, full: X.ds.dn.length > 0 && X.ds.dn[0] <= start };
     out.spent = sum(POOL, s => bySrc[s].cost);
-    if (opt.withE) for (const s of ['e영업', '브랜드비용']) { out.spent += sel(s).cost + sum(gap.filter(n => n >= start), n => sum(scope.filter(r => r.src === s), r => planOn(sheet, r, n))); }
+    if (withE) for (const s of ['e영업', '브랜드비용']) out.spent += sel(s).cost + sum(gap.filter(n => n >= start), n => mine(s, n));
     if (!out.target) return out;
-    const hold = sum(Object.values(pools), p => p.held + p.wait) + (opt.withE ? sum(caps.filter(c => !POOL.includes(c.src)), c => Math.max(0, c.rest)) : 0);
+    const hold = sum(g.media, k => pools[k].held + pools[k].wait) + (withE ? sum(caps.filter(c => !POOL.includes(c.src) && c.rows.some(r => g.media.includes(r.media))), c => Math.max(0, c.rest)) : 0);
     out.hold = hold; out.burn = out.spent / out.target * 100; out.pace = out.passed / dim * 100;
     out.gap = out.target * out.passed / dim - out.spent;                 // + 부족(덜 씀) · − 초과(더 씀)
     out.rest = out.target - out.spent - hold; out.day = Math.max(0, out.rest / remain); out.even = out.target / dim;
-    const free = MEDIA.filter(k => pools[k].budget == null), left = Math.max(0, out.day - sum(MEDIA.filter(k => !free.includes(k)), k => pools[k].avail));
+    const free = g.media.filter(k => pools[k].budget == null), left = Math.max(0, out.day - sum(g.media.filter(k => !free.includes(k)), k => pools[k].avail));
     const curAll = sum(free, k => pools[k].cur), sh = k => (free.length === 1 ? 1 : opt.share > 0 && opt.share < 100 ? (k === '카카오' ? opt.share : 100 - opt.share) / 100 : curAll ? pools[k].cur / curAll : 0.5);
     for (const k of free) { pools[k].avail = Math.floor(left * sh(k)); pools[k].from = 'month'; pools[k].share = sh(k) * 100; }
     return out;
@@ -285,11 +323,13 @@
   // ── 효율 우선: 월말 예상 ────────────────────────────────────────────
   // 거래액확대 = ROAS, 신규고객확대 = 가입CPA. 그룹의 예상 효율 = 최근 7일 실적에 상품 평균 10만원분을 섞은 값이 월말까지 이어진다고 본다
   const GOALS = [['거래액확대', 'roas', 'nrev'], ['신규고객확대', 'jcpa', 'join']];
+  // 상품 평균 — 인스타그램은 그 소재 형태의 로우가 없으면 인스타그램 전체 평균
+  function avgOf(avg, media, product, src) { const a = avg[`${media}|${product}|${src}`]; return media === IG && !(a && a.k28.cost > 0) ? avg[`${IG}||${src}`] : a; }
   function avgRate(T, media, product, src) {
-    const a = T.avg[`${media}|${product}|${src}`]; if (!a) return null;
+    const a = avgOf(T.avg, media, product, src); if (!a) return null;
     return src === '신규고객확대' ? (a.k28.jcpa ? 1 / a.k28.jcpa : a.k28.cost > 0 ? 0 : null) : a.k28.roas != null ? a.k28.roas / 100 : null;
   }
-  const goalRate = (T, src) => { const g = src === '신규고객확대' ? T.goal.jcpa : T.goal.roas; return g > 0 ? (src === '신규고객확대' ? 1 / g : g / 100) : null; };
+  const goalRate = (T, src, key) => { const o = key === 'SNS' ? T.goal.SNS || {} : T.goal, g = src === '신규고객확대' ? o.jcpa : o.roas; return g > 0 ? (src === '신규고객확대' ? 1 / g : g / 100) : null; };
   const toKpi = (src, rate) => (rate == null ? null : src === '신규고객확대' ? (rate > 0 ? 1 / rate : null) : rate * 100);
   function expect(T) {
     for (const r of T.scope) {
@@ -298,26 +338,27 @@
       r.rate = r.t7.cost + w > 0 ? (r.t7[f] + w * (a || 0)) / (r.t7.cost + w) : null;
     }
   }
-  // val(r) = 그룹의 하루 금액, add = 새로 켜는 것 [{media, product, src, v}] → 비용출처별 지금까지 · 월말 예상 · 목표
+  const groupsOn = T => GROUPS.filter(g => g.key === '포탈' || T.scope.some(r => g.media.includes(r.media)));
+  // val(r) = 그룹의 하루 금액, add = 새로 켜는 것 [{media, product, src, v}] → 포탈 · SNS × 비용출처별 지금까지 · 월말 예상 · 목표
   function project(T, val, add = []) {
-    return GOALS.map(([src, k, f]) => {
-      const m = T.month.bySrc[src], n = T.month.remain; let c = 0, g = 0;
+    return groupsOn(T).flatMap(G => GOALS.map(([src, k, f]) => {
+      const M = T.months[G.key], m = M.bySrc[src], n = M.remain; let c = 0, g = 0;
       const put = (v, rate) => { if (v > 0 && rate != null) { c += v * n; g += v * n * rate; } };
-      for (const r of T.scope) if (r.src === src && (r.state === 'run' || r.state === 'off') && !r.fixed) put(val(r), r.rate);
-      for (const x of add) if (x.src === src) put(x.v, avgRate(T, x.media, x.product, src));
-      const goal = goalRate(T, src), rate = m.cost + c > 0 ? (m[f] + g) / (m.cost + c) : null;
-      return { src, k, goal: toKpi(src, goal), now: toKpi(src, m.cost > 0 ? m[f] / m.cost : null), proj: toKpi(src, rate), rate, goalRate: goal, ok: goal == null || rate == null ? null : rate >= goal * 0.999,
+      for (const r of T.scope) if (r.src === src && G.media.includes(r.media) && (r.state === 'run' || r.state === 'off') && !r.fixed) put(val(r), r.rate);
+      for (const x of add) if (x.src === src && G.media.includes(x.media)) put(x.v, avgRate(T, x.media, x.product, src));
+      const goal = goalRate(T, src, G.key), rate = m.cost + c > 0 ? (m[f] + g) / (m.cost + c) : null;
+      return { grp: G.key, src, k, goal: toKpi(src, goal), now: toKpi(src, m.cost > 0 ? m[f] / m.cost : null), proj: toKpi(src, rate), rate, goalRate: goal, ok: goal == null || rate == null ? null : rate >= goal * 0.999,
         need: goal == null || !c ? null : toKpi(src, Math.max(0, (goal * (m.cost + c) - m[f]) / c)), cost: m.cost + c };
-    });
+    }));
   }
   // 목표에 못 미치면 효율이 낮은 그룹부터 줄이고(한 단계 → OFF) 높은 그룹을 한 단계 키운다. 여유가 있으면 목표를 지키는 만큼만 키운다
   function referenceEff(T) {
     const { P, scope, pools } = T, adj = scope.filter(r => r.state === 'run' && !r.fixed), v = new Map(adj.map(r => [r.id, r.cur])), why = new Map();
     const val = r => (v.has(r.id) ? v.get(r.id) : 0), room = m => { const p = pools[m]; return (p.avail == null ? p.cur : p.avail) - sum(adj.filter(r => r.media === m), val); };
     const u = P.unit, hi = r => Math.floor(r.cur * (1 + P.step / 100) / u) * u, lo = r => Math.max(P.min, Math.ceil(r.cur * (1 - P.step / 100) / u) * u);
-    for (const [src] of GOALS) {
-      const goal = goalRate(T, src), at = () => project(T, val).find(x => x.src === src); if (goal == null) continue;
-      const rs = adj.filter(r => r.src === src && r.rate != null && r.all.days >= P.minDays && r.all.cost >= P.minCost).sort((a, b) => a.rate - b.rate);
+    for (const G of groupsOn(T)) for (const [src] of GOALS) {
+      const goal = goalRate(T, src, G.key), at = () => project(T, val).find(x => x.src === src && x.grp === G.key); if (goal == null) continue;
+      const rs = adj.filter(r => r.src === src && G.media.includes(r.media) && r.rate != null && r.all.days >= P.minDays && r.all.cost >= P.minCost).sort((a, b) => a.rate - b.rate);
       const ups = [...rs].reverse().filter(r => r.rate > goal && (r.burn == null || r.burn >= P.burn));
       const grow = keep => { for (const r of ups) { const t = Math.min(hi(r), val(r) + Math.floor(Math.max(0, room(r.media)) / u) * u); if (t <= val(r)) continue; const old = val(r); v.set(r.id, t); if (keep && !at().ok) { v.set(r.id, old); continue; } why.set(r.id, '예상 효율이 목표보다 높음'); } };
       if (at().ok) { grow(true); continue; }
@@ -341,7 +382,7 @@
       if (r.state !== 'run') continue;
       if (r.fixed) { r.why = '총액 안에서 속도만'; continue; }
       if (r.all.days < P.minDays || r.all.cost < P.minCost) { r.why = '판단 보류(기간 · 금액 부족)'; continue; }
-      const a = avg[`${r.media}|${r.product}|${r.src}`];
+      const a = avgOf(avg, r.media, r.product, r.src);
       const up = why => { if (r.burn != null && r.burn < P.burn) { r.why = `${why} · 소진율 낮아 유지`; return; } r.ref = r.cur * (1 + P.step / 100); r.why = why; };
       const dn = why => { r.ref = r.cur * (1 - P.step / 100); r.why = why; };
       if (r.src === '신규고객확대') {
@@ -396,13 +437,21 @@
 
   function linkReport(T) {
     const { X, scope, y } = T, need = scope.filter(r => r.started && r.state !== 'off'), bad = [];
-    for (const r of need) if (!r.idx.length) {
+    const igFree = new Map();                                              // 어느 행에도 못 붙인 인스타그램 로우
+    for (const [k, l] of X.by) { const [m, p, s, n] = k.split('|'); if (m === IG) for (const i of l) if (!T.igUsed.has(i)) { const nm = X.lab.sub[X.at('sub', i)] || X.lab.afn[X.at('afn', i)] || X.lab.camp[X.at('camp', i)] || '(이름 없음)', kk = [p, s, n, nm].join('|'); let o = igFree.get(kk); if (!o) igFree.set(kk, o = { p, s, n, nm, l: [] }); o.l.push(i); } }
+    for (const o of igFree.values()) { o.c7 = total(X, o.l, y - 6, y).cost; o.c1 = total(X, o.l, y, y).cost; }
+    for (const r of need) if (!r.idx.length && r.media === IG) {
+      const near = [...igFree.values()].filter(o => o.c7 > 0).sort((a, b) => b.c7 - a.c7).slice(0, 4);
+      bad.push({ r, hint: near.length ? `로우에서 이름이나 기획전번호가 맞는 것을 못 찾았습니다. 아직 연결 안 된 로우: ${near.map(o => `${o.nm}(${o.p}/${o.s}${o.n ? '/' + o.n : ''})`).join(', ')}` : '로우에 연결할 인스타그램 실적이 없습니다' });
+    }
+    for (const r of need) if (!r.idx.length && r.media !== IG) {
       const near = [...X.by.keys()].map(k => k.split('|')).filter(k => k[3] === r.pno);
       const hint = near.length ? `로우에 이 기획전은 있지만 ${[...new Set(near.map(k => `${k[1]}/${k[2]}`))].join(', ')}로 잡혀 있습니다` : '로우에 이 기획전번호가 없습니다';
       bad.push({ r, hint });
     }
     const keys = new Set(scope.map(r => [r.media, r.product, r.src, r.pno].join('|'))), extra = [];
-    for (const [k, l] of X.by) if (!keys.has(k)) { const t = total(X, l, y, y); if (t.cost >= 5000) { const [m, p, s, n] = k.split('|'); extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, name: X.lab.sub[X.at('sub', l[l.length - 1])] || '' }); } }
+    for (const [k, l] of X.by) if (!keys.has(k) && !k.startsWith(IG)) { const t = total(X, l, y, y); if (t.cost >= 5000) { const [m, p, s, n] = k.split('|'); extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, name: X.lab.sub[X.at('sub', l[l.length - 1])] || '' }); } }
+    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, name: o.nm });
     extra.sort((a, b) => b.cost - a.cost);
     const ok = need.filter(r => r.idx.length).length;
     return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, shared: scope.filter(r => r.shared && r.state === 'run'), other: [...X.other].map(([name, cost]) => ({ name, cost })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
@@ -412,7 +461,7 @@
     const out = [], add = (lv, title, text) => out.push({ lv, title, text });
     if (T.gap.length) add(1, '로우가 최신이 아닙니다', `${T.gap.map(md).join(', ')} 실적이 없어 세팅 금액만큼 쓴 것으로 계산했습니다. 최신 백업을 넣으면 실제 소진으로 바뀝니다.`);
     const M = T.month;
-    if (M.target && M.rest <= 0) add(2, '월 목표 초과', `${M.m}월 포탈 목표 ${won(M.target)}원을 이미 다 썼거나 예정분까지 넘습니다. 하루에 쓸 수 있는 금액이 0원입니다.`);
+    for (const M of groupsOn(T).map(g => T.months[g.key])) if (M.target && M.rest <= 0) add(2, '월 목표 초과', `${M.m}월 ${M.key} 목표 ${won(M.target)}원을 이미 다 썼거나 예정분까지 넘습니다. 하루에 쓸 수 있는 금액이 0원입니다.`);
     if (!M.full) add(1, '이달 실적이 다 들어 있지 않음', '이달 1일부터의 로우가 없어 월 누적이 실제보다 작을 수 있습니다.');
     for (const r of T.scope) {
       if (r.sig.includes('UV 끊김')) add(2, 'UV 끊김', `${r.id} ${label(r)}: ${md(T.y)} 클릭 ${won(r.t1.clk)} · UV ${won(r.t1.uv)}. 랜딩 주소와 AF코드를 확인해 주세요.`);
@@ -428,16 +477,16 @@
     }
     const gid = new Map(); for (const r of T.scope) if (r.gid) gid.set(r.gid, [...(gid.get(r.gid) || []), r]);
     for (const [g, l] of gid) if (new Set(l.map(r => r.product)).size > 1) add(0, '그룹ID 중복', `${g}가 ${l.map(r => `${r.id} ${r.product}`).join(', ')}에 똑같이 적혀 있습니다.`);
-    for (const b of T.linked.bad) add(1, '로우와 연결 안 됨', `${b.r.id} ${label(b.r)} (${b.r.src} · ${b.r.pno}): ${b.hint}.`);
+    for (const b of T.linked.bad) add(1, '로우와 연결 안 됨', `${b.r.id} ${label(b.r)} (${b.r.src}${b.r.pno ? ' · ' + b.r.pno : ''}): ${b.hint}.`);
     return out.sort((a, b) => b.lv - a.lv);
   }
 
   // ── 지면 운영표 · 비슷한 기획전 ─────────────────────────────────────
   function placements(T, similar) {
     const seen = new Map();
-    for (const r of T.scope) if (r.state === 'run' && r.src !== '브랜드비용') { const k = `${r.src}|${r.pno}`; if (!seen.has(k)) seen.set(k, { src: r.src, pno: r.pno, name: r.name }); }
-    return [...seen.values()].map(g => ({ ...g, cells: PRODUCTS.map(([m, p]) => {
-      const rs = T.scope.filter(r => r.src === g.src && r.pno === g.pno && r.media === m && r.product === p), idx = T.X.by.get([m, p, g.src, g.pno].join('|')) || [], t = total(T.X, idx, -1e9, T.y), t7 = total(T.X, idx, T.y - 6, T.y);
+    for (const r of T.scope) if (r.state === 'run' && r.pno && r.src !== '브랜드비용') { const k = `${r.src}|${r.pno}`; if (!seen.has(k)) seen.set(k, { src: r.src, pno: r.pno, name: r.name }); }
+    return [...seen.values()].map(g => ({ ...g, cells: PLACES.map(([m, p]) => {
+      const rs = T.scope.filter(r => r.src === g.src && r.pno === g.pno && r.media === m && (!p || r.product === p)), idx = collect(T.X, k => k[0] === m && (!p || k[1] === p) && k[2] === g.src && k[3] === g.pno), t = total(T.X, idx, -1e9, T.y), t7 = total(T.X, idx, T.y - 6, T.y);
       const st = rs.some(r => r.state === 'run') ? 'run' : rs.some(r => r.state === 'wait') ? 'wait' : rs.length ? 'off' : 'none';
       return { media: m, product: p, st, cost: t.cost, roas: r100(t.nrev, t.cost), roas7: r100(t7.nrev, t7.cost), jcpa: per(t.cost, t.join), like: st === 'none' && !t.cost && similar ? similar(g.name, m, p, g.pno) : [] };
     }) }));
@@ -453,7 +502,7 @@
       for (const i of l) { const sub = X.lab.sub[X.at('sub', i)]; if (!sub) continue; const kk = `${m}|${p}|${pno}|${sub}`; let o = g.get(kk); if (!o) g.set(kk, o = { m, p, pno, sub, cost: 0, nrev: 0, last: 0, b: bi(words(sub)) }); o.cost += R.f.cost[i]; o.nrev += R.f.nrev[i]; o.last = Math.max(o.last, R.dn[R.f.d[i]]); }
     }
     const list = [...g.values()].filter(o => o.cost >= 100000);
-    return (name, m, p, not) => { const b = bi(words(name)); return list.filter(o => o.m === m && o.p === p && o.pno !== not).map(o => ({ o, s: dice(b, o.b) })).filter(x => x.s >= 0.5).sort((a, c) => c.s - a.s || c.o.last - a.o.last).slice(0, 2).map(({ o }) => ({ name: o.sub, roas: r100(o.nrev, o.cost), cost: o.cost, last: C.iso(o.last) })); };
+    return (name, m, p, not) => { const b = bi(words(name)); return list.filter(o => o.m === m && (!p || o.p === p) && o.pno !== not).map(o => ({ o, s: dice(b, o.b) })).filter(x => x.s >= 0.5).sort((a, c) => c.s - a.s || c.o.last - a.o.last).slice(0, 2).map(({ o }) => ({ name: o.sub, roas: r100(o.nrev, o.cost), cost: o.cost, last: C.iso(o.last) })); };
   }
 
   // ── 지난 조정과 결과 ────────────────────────────────────────────────
@@ -485,33 +534,34 @@
     L.push(`## 오늘 조정 방식: ${eff ? '효율 우선' : '예산 우선'}`);
     if (eff) {
       L.push('월말 예상 효율이 목표에 닿게 조정한다. 예산은 넘지 말아야 할 상한이고, 효율이 안 나오면 다 쓰지 않아도 된다.', `월말까지 ${M.remain}일. 예상은 최근 7일 효율이 그대로 이어진다고 본 값이라, 증액하면 효율이 떨어질 수 있다는 점을 감안한다.`);
-      for (const x of project(T, r => r.cur)) L.push(`- ${x.src} ${x.k === 'roas' ? 'ROAS' : '가입CPA'}: 목표 ${kv(x, x.goal)}, 이달 지금까지 ${kv(x, x.now)}, 지금 세팅대로면 월말 ${kv(x, x.proj)}${x.need != null ? `, 남은 기간에 필요한 효율 ${kv(x, x.need)}` : ''}`);
+      for (const x of project(T, r => r.cur)) if (x.cost > 0) L.push(`- ${x.grp} ${x.src} ${x.k === 'roas' ? 'ROAS' : '가입CPA'}: 목표 ${kv(x, x.goal)}, 이달 지금까지 ${kv(x, x.now)}, 지금 세팅대로면 월말 ${kv(x, x.proj)}${x.need != null ? `, 남은 기간에 필요한 효율 ${kv(x, x.need)}` : ''}`);
       L.push('summary에 제안대로 했을 때 목표에 닿는지와, 닿지 않으면 무엇이 더 필요한지 적어 주세요.');
     } else {
       L.push('하루에 쓸 수 있는 금액에 합계를 맞추고, 그 안에서 효율이 좋은 곳으로 옮긴다.');
-      if (M.target) L.push(`- ${M.m}월 포탈 목표 광고비 ${won(M.target)}원, 지금까지 ${won(M.spent)}원(${pc(M.burn)}, 날짜로는 ${pc(M.pace)} 지남). ${M.gap >= 0 ? `계획보다 ${won(M.gap)}원 덜 써서` : `계획보다 ${won(-M.gap)}원 더 써서`} 남은 ${M.remain}일에 고르게 나눴다.`);
+      for (const M of groupsOn(T).map(g => T.months[g.key])) if (M.target) L.push(`- ${M.m}월 ${M.key} 목표 광고비 ${won(M.target)}원, 지금까지 ${won(M.spent)}원(${pc(M.burn)}, 날짜로는 ${pc(M.pace)} 지남). ${M.gap >= 0 ? `계획보다 ${won(M.gap)}원 덜 써서` : `계획보다 ${won(-M.gap)}원 더 써서`} 남은 ${M.remain}일에 고르게 나눴다.`);
     }
     L.push('');
     L.push('## 반드시 지킬 한도', '- 금액은 모두 하루 예산(원), 1천원 단위.');
     for (const m of MEDIA) { const p = T.pools[m]; if (T.scope.some(r => r.media === m)) L.push(p.avail == null ? `- ${m} 거래액확대 + 신규고객확대: 예산 미입력. 지금 합계 ${won(p.cur)}원을 넘지 않게.` : `- ${m} 거래액확대 + 신규고객확대 합계(총액 고정 행 제외): 하루 ${won(p.avail)}원 이내${eff ? '' : ', 되도록 이 금액에 맞춤'}. 지금 합계 ${won(p.cur)}원. 새로 켜는 제안의 금액도 이 안에 포함.`); }
     L.push(`- 켜 두는 그룹은 최소 ${won(T.P.min)}원. 더 줄여야 하면 OFF. (총액 고정 행은 예외)`, '- 총액 고정 행(e영업 등)은 기획전별로 받은 돈이다. 같은 기획전 안에서는 상품 · 그룹 사이로 옮길 수 있지만 총액을 넘거나 다른 기획전 · 다른 비용출처로 옮길 수 없다. 브랜드비용은 소진 속도만 맞춘다.');
+    if (T.scope.some(r => r.media === IG)) L.push('- 포탈(카카오 · 네이버)과 인스타그램은 받은 예산이 달라 서로 금액을 옮기지 않는다. 같은 기획전을 다른 쪽에서 새로 켜자는 제안은 켤 매체의 금액 안에서 한다.', '- 인스타그램 카탈로그는 상품 피드로 도는 광고라 기획전번호가 없다. 포탈과 ROAS 수준이 다르니 인스타그램끼리 비교한다.');
     if (T.caps.length) { L.push('', '비용출처|기획전|이름|받은 총액|쓴 돈|남은 돈|행(남은 일수)'); for (const c of T.caps) L.push([c.src, c.pno, c.name, c.total ? won(c.total) : '시트에 없음(늘리지 말 것)', won(c.spent), c.total ? won(c.rest) : '-', c.rows.map(r => `${r.id}(${r.state === 'off' ? '꺼짐, 켜면 ' : r.state === 'wait' ? '예정 ' : ''}${r.left}일)`).join(' ')].join('|')); }
     L.push('', '## 담당자 원칙과 참고', (o.principles || PRINCIPLES).trim());
     if (o.memo && o.memo.trim()) L.push('', '## 오늘 메모 (우선 반영)', o.memo.trim());
     L.push('', '## 상품별 평균', '상품|비용출처|ROAS7일|ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
-    for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p}`, s, pc(a.k7.roas), pc(a.k28.roas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
+    for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
     L.push('', '## 그룹별 현황', `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
-    for (const r of run) L.push([r.id, `${r.media} ${r.product}`, r.src, r.pno, r.name, r.grp, r.state === 'off' ? '꺼짐' : r.fixed ? '총액고정' : '집행중', ...evs.map(k => { const v = evNum(k, r); return v == null ? '-' : v; }), r.state === 'run' ? `${r.ref ? won(r.ref).replace(/,/g, '') : 'OFF'}${r.why ? `(${r.why})` : ''}` : '-', [...r.sig, ...(r.shared ? ['실적이 옆 그룹과 섞여 있음'] : []), ...(!r.idx.length && r.started ? ['로우 연결 안 됨'] : [])].join(', ') || '-'].join('|'));
+    for (const r of run) L.push([r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', r.name, r.grp, r.state === 'off' ? '꺼짐' : r.fixed ? '총액고정' : '집행중', ...evs.map(k => { const v = evNum(k, r); return v == null ? '-' : v; }), r.state === 'run' ? `${r.ref ? won(r.ref).replace(/,/g, '') : 'OFF'}${r.why ? `(${r.why})` : ''}` : '-', [...r.sig, ...(r.shared ? ['실적이 옆 그룹과 섞여 있음'] : []), ...(!r.idx.length && r.started ? ['로우 연결 안 됨'] : [])].join(', ') || '-'].join('|'));
     const wait = T.scope.filter(r => r.state === 'wait');
     if (wait.length) { L.push('', '집행 예정(금액은 이미 떼어 둠)'); for (const r of wait) L.push(`${r.id}|${r.media} ${r.product}|${r.src}|${r.pno}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`); }
     const ads = run.filter(r => r.ads.length > 1 && r.state === 'run');
     if (ads.length) { L.push('', '## 소재별 최근 7일 (그룹마다 광고비 큰 순 4개)', 'id|소재|광고비|ROAS|CTR|집행일수'); for (const r of ads) for (const a of r.ads.slice(0, 4)) L.push([r.id, a.name, won(a.cost), pc(a.roas), a.ctr == null ? '-' : a.ctr.toFixed(2) + '%', a.days].join('|')); }
-    L.push('', '## 기획전별 지면 운영', '켜짐 = 운영 중, 꺼짐 = 시트에 있으나 OFF, 미운영 = 시트에 없음. ROAS는 최근 92일 누적.', `비용출처|기획전|이름|${PRODUCTS.map(p => p.join(' ')).join('|')}`);
+    L.push('', '## 기획전별 지면 운영', '켜짐 = 운영 중, 꺼짐 = 시트에 있으나 OFF, 미운영 = 시트에 없음. ROAS는 최근 92일 누적.', `비용출처|기획전|이름|${PLACES.map(p => p.join(' ').trim()).join('|')}`);
     for (const g of placements(T, o.similar)) L.push([g.src, g.pno, g.name, ...g.cells.map(c => `${{ run: '켜짐', wait: '예정', off: '꺼짐', none: '미운영' }[c.st]}${c.cost > 0 ? ` ROAS ${pc(c.roas)}(${won(c.cost)}원)` : ''}${c.like.length ? ` 비슷한 기획전: ${c.like.map(x => `${x.name} ${pc(x.roas)}(${won(x.cost)}원, ~${x.last})`).join(', ')}` : ''}`)].join('|'));
     const hs = history(T);
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
     L.push('', '## 답 형식', '먼저 오늘 판단을 5줄 안으로 설명하고, 이어서 아래 모양의 JSON 코드블록 하나를 붙여 주세요. 화면이 이 JSON을 읽습니다.',
-      '- rows: 바꾸는 그룹만. budget은 하루 예산, 끄면 0.', '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.',
+      '- rows: 바꾸는 그룹만. budget은 하루 예산, 끄면 0.', '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
       `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', '```json',
       '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"K01","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"K01","metric":"ROAS7일","value":512}]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
     return L.join('\n');
@@ -548,7 +598,7 @@
       rows.set(id, { id, budget: Math.round(b), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(Array.isArray(x.evidence) ? x.evidence.map(e => ({ id, ...e })) : []) });
     }
     (o.ideas || []).forEach((x, i) => {
-      const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : null);
+      const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });
     });
     return { summary: text1(o.summary), rows, ideas, warn };
@@ -588,7 +638,7 @@
     }
     const adds = all => money1.filter(k => k.s === 'ok' || (all && k.s !== 'hold')).map(k => ({ media: k.x.media, product: k.x.product, src: k.x.src, v: k.v }));
     res.goal = { now: project(T, r => r.cur), plan: project(T, r => val(r, true), adds(true)), done: project(T, r => val(r, false), adds(false)) };
-    if (T.mode === 'eff') for (const x of res.goal.done) if (x.ok === false) res.warns.push(`${x.src}: 승인 반영 시 월말 예상 ${x.k === 'roas' ? `ROAS ${pc(x.proj)}로 목표 ${pc(x.goal)}` : `가입CPA ${won(x.proj)}원으로 목표 ${won(x.goal)}원`}에 못 미칩니다`);
+    if (T.mode === 'eff') for (const x of res.goal.done) if (x.ok === false) res.warns.push(`${x.grp} ${x.src}: 승인 반영 시 월말 예상 ${x.k === 'roas' ? `ROAS ${pc(x.proj)}로 목표 ${pc(x.goal)}` : `가입CPA ${won(x.proj)}원으로 목표 ${won(x.goal)}원`}에 못 미칩니다`);
     res.ideas = ideas; return res;
   }
   // 제안 전체(보류 제외)를 한도에 맞게 줄이거나 늘린다 → 바꿀 상태만 돌려준다
@@ -659,7 +709,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, POOL, EV, parseSheet, indexRaw, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, indexRaw, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
