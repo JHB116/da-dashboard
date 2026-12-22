@@ -636,6 +636,7 @@
     if (T.caps.length) { L.push('', '비용출처|기획전|이름|받은 총액|쓴 돈|남은 돈|행(남은 일수)'); for (const c of T.caps) L.push([c.src, c.pno, c.name, c.total ? won(c.total) : '시트에 없음(늘리지 말 것)', won(c.spent), c.total ? won(c.rest) : '-', c.rows.map(r => `${r.id}(${r.state === 'off' ? '꺼짐, 켜면 ' : r.state === 'wait' ? '예정 ' : ''}${r.left}일)`).join(' ')].join('|')); }
     L.push('', '## 담당자 원칙과 참고', (o.principles || PRINCIPLES).trim());
     if (o.memo && o.memo.trim()) L.push('', '## 오늘 메모 (우선 반영)', o.memo.trim());
+    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>');
     L.push('', '## 상품별 평균', '상품|비용출처|ROAS7일|ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
     for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
     L.push('', '## 그룹별 현황', `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
@@ -654,7 +655,7 @@
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
     L.push('', '## 답 형식', '먼저 오늘 판단을 5줄 안으로 설명하고, 이어서 아래 모양의 JSON 코드블록 하나를 붙여 주세요. 화면이 이 JSON을 읽습니다.',
       '- rows: 바꾸는 그룹만. budget은 하루 예산, 끄면 0.', '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
-      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', '```json',
+      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. 형식: "agency":[{"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
       '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"K01","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"K01","metric":"ROAS7일","value":512}]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
     return L.join('\n');
   }
@@ -693,7 +694,8 @@
       const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });
     });
-    return { summary: text1(o.summary), rows, ideas, warn };
+    const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply) })).filter(x => x.comment || x.reply);
+    return { summary: text1(o.summary), rows, ideas, agency, warn };
   }
 
   // 승인 상태(st: {행id: {s:'ok'|'hold', v}}, 제안은 'i0' …)를 반영한 금액과 한도 확인

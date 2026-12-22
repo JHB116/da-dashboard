@@ -48,11 +48,13 @@ def page(stamp):
 
 
 api_key, model = gm.load_config(st.secrets)
+sheet_link = bs.default_link(st.secrets)
 stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', *SCRIPTS))
 request = DASHBOARD(
     html=page(stamp), pageStamp='|'.join(map(str, stamp)),
     gemini={'configured': bool(api_key), 'model': st.session_state.get('gemini_model', model)},
     memoResponse=st.session_state.get('memo_response'), sheetResponse=st.session_state.get('sheet_response'),
+    sheetDefault=bool(sheet_link),      # 링크 자체는 화면에 보내지 않는다
     key='da-dashboard-v2', default=None,
 )
 if isinstance(request, dict) and request.get('type') == 'gemini_memo' and request.get('id'):
@@ -73,7 +75,7 @@ if isinstance(request, dict) and request.get('type') == 'budget_sheet' and reque
     if rid != st.session_state.get('sheet_last_id'):
         resp = {'id': rid, 'apply': str(request.get('apply', ''))[:10]}
         try:
-            tab, text = bs.fetch(request.get('link', ''), request.get('apply', ''))
+            tab, text = bs.fetch(request.get('link') or sheet_link, request.get('apply', ''))
             resp.update(ok=True, tab=tab, text=text)
         except bs.SheetError as e:
             resp.update(ok=False, message=str(e))

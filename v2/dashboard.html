@@ -1863,7 +1863,7 @@ function adBuild() {
   adCk = AJ.check(adT, adAns, d.st || {});
 }
 const adSimilar = () => cache.adSim || (cache.adSim = AJ.similarFinder(R));
-const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, similar: adSimilar() });
+const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, agency: adDay().agency, similar: adSimilar() });
 const adPct = v => (v == null || !isFinite(v) ? '–' : Math.round(v) + '%');
 const adWon = v => (v == null || !isFinite(v) ? '–' : AJ.won(v));
 function adEv(list) {
@@ -1888,6 +1888,7 @@ function renderAdjust(main) {
   h += adInputs(T, d);
   if (adErr) h += `<p class="neg">${esc(adErr)}</p>`;
   h += `<div class="ad-in" style="margin-top:8px"><div><label for="adMemo">오늘 메모 (Claude가 우선 반영)</label><textarea id="adMemo" rows="2" placeholder="예: 우먼윈터세일은 수요일 종료, 골프는 재고가 적어 증액 안 함">${esc(d.memo || '')}</textarea></div>
+    <div><label for="adAgency">대행사 코멘트 (Claude가 숫자로 확인해 답변)</label><textarea id="adAgency" rows="4" placeholder="대행사가 보낸 메일이나 메신저 내용을 그대로 붙여넣으세요">${esc(d.agency || '')}</textarea></div>
     <div><details><summary>운영 원칙 · 테스트 결과 고치기</summary><textarea id="adPrin" rows="12">${esc(adPrinciples())}</textarea></details>
     <details><summary>참고안 기준값 바꾸기</summary><div style="display:grid;gap:4px;margin-top:4px">${Object.entries(AJ.PARAM_NAME).map(([k, n]) => `<span class="field">${esc(n)} <input type="text" class="won" data-adp="${k}" value="${((AD.params && AD.params.v) || {})[k] ?? AJ.DEF[k]}"></span>`).join('')}</div></details></div></div></div></section>`;
   if (T) h += adForecast(T) + adSummary(T) + adAlerts(T) + adClaude(d) + adTable(T, st) + adIdeas(T, st) + adExport(T, d);
@@ -1897,14 +1898,14 @@ function renderAdjust(main) {
 }
 // 자동으로 받는 예산시트 + 태블로 당일 실적
 function adInputs(T, d) {
-  const net = !!window.DA_SHEET, link = adLink(), hm = t => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+  const net = !!window.DA_SHEET, link = adHasLink(), hm = t => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
   const pasteBox = `<textarea id="adSheet" rows="4" aria-label="예산시트 붙여넣기" placeholder="시트에서 제목 줄(주예산 · 비용출처 · 매체 …)부터 마지막 행까지 A열을 포함해 복사한 뒤 여기에 붙여넣으세요"></textarea>`;
   let a = `<div><span class="ad-l">예산시트</span>`;
   if (d.sheet) a += `<p style="margin:0 0 4px">${d.tab ? `구글 시트 <b>${esc(d.tab)}</b> 탭` : '붙여넣은 시트'}${d.got ? ` · ${hm(d.got)} 받음` : ''}${T ? ` · ${T.rows.length}행 중 조정 대상 ${T.scope.length}행` : ''}</p>`;
   if (adBusy) a += '<p class="hint">구글 시트에서 받는 중…</p>'; if (adNet) a += `<p class="neg" style="margin:2px 0">${esc(adNet)}</p>`;
   if (net && !link) a += `<input type="text" id="adLink" style="width:100%" aria-label="예산시트 링크" placeholder="예산시트 링크를 한 번만 붙여넣으세요"><p class="hint">다음부터는 적용일에 맞는 주차 탭을 자동으로 받아옵니다. 링크는 이 브라우저와 백업 파일에만 저장됩니다.</p>`;
   if (!net) a += '<p class="hint">자동으로 받아오기는 배포된 대시보드나 run_dashboard.bat로 열었을 때 됩니다.</p>';
-  a += `<div class="bar2">${net && link ? `<button class="btn" data-ad="fetch"${adBusy ? ' disabled' : ''}>다시 받기</button><button class="lnk" data-ad="link">링크 바꾸기</button>` : ''}${adPaste ? '<button class="lnk" data-ad="nopaste">그만두기</button>' : '<button class="lnk" data-ad="paste">직접 붙여넣기</button>'}</div>${adPaste || (!net && !d.sheet) ? pasteBox : ''}</div>`;
+  a += `<div class="bar2">${net && link ? `<button class="btn" data-ad="fetch"${adBusy ? ' disabled' : ''}>다시 받기</button>${adLink() ? '<button class="lnk" data-ad="link">링크 바꾸기</button>' : ''}` : ''}${adPaste ? '<button class="lnk" data-ad="nopaste">그만두기</button>' : '<button class="lnk" data-ad="paste">직접 붙여넣기</button>'}</div>${adPaste || (!net && !d.sheet) ? pasteBox : ''}</div>`;
   const day = adNowDay(), n = (AD.days[day] || {}).now, N = T && T.now;
   let b = `<div><span class="ad-l">당일 실적 (태블로) · ${AJ.md(C.dnum(day))}</span>`;
   const t = new Date(), real = C.iso(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5);
@@ -1947,7 +1948,7 @@ function adClaude(d) {
     <div class="bar2"><button class="btn pri" data-ad="copy">요약 복사</button><span class="hint">복사에 시트의 체크용 열과 담당자 이름은 들어가지 않습니다</span></div>
     <details><summary>복사할 요약 원문 보기</summary><textarea id="adPr" rows="14" readonly>${esc(adPrompt())}</textarea></details>
     <label class="ad-l" for="adAns" style="margin-top:8px">Claude의 답 붙여넣기</label><textarea id="adAns" rows="4" placeholder="답 전체를 붙여넣으면 바로 읽습니다">${esc(d.answer || '')}</textarea>
-    ${adAns ? `<p style="margin:8px 0 0">${esc(adAns.summary)}</p><p class="hint">금액 제안 ${adAns.rows.size}건 · 새로 해볼 것 ${adAns.ideas.length}건을 읽었습니다</p>${adAns.warn.map(x => `<p class="neg" style="margin:2px 0">${esc(x)}</p>`).join('')}` : ''}</div></section>`;
+    ${adAns ? `<p style="margin:8px 0 0">${esc(adAns.summary)}</p><p class="hint">금액 제안 ${adAns.rows.size}건 · 새로 해볼 것 ${adAns.ideas.length}건을 읽었습니다</p>${adAns.warn.map(x => `<p class="neg" style="margin:2px 0">${esc(x)}</p>`).join('')}${adAns.agency.length ? `<div style="margin-top:10px"><span class="ad-l">대행사 코멘트에 대한 답변</span>${adAns.agency.map(x => `<p style="margin:4px 0">${x.verdict ? `<b>${esc(x.verdict)}</b> · ` : ''}${esc(x.comment)}<br><span class="hint">${esc(x.reply)}</span></p>`).join('')}<button class="btn" data-ad="reply">답변 복사</button></div>` : d.agency ? '<p class="hint">대행사 코멘트에 대한 답변이 없습니다. 코멘트를 넣은 뒤 요약을 다시 복사해 물어보세요.</p>' : ''}` : ''}</div></section>`;
 }
 function adBtns(id, s) { return `<div class="seg" role="group"><button data-ad-st="${id}" data-v="ok" aria-pressed="${s === 'ok'}">승인</button><button data-ad-st="${id}" data-v="hold" aria-pressed="${s === 'hold'}">보류</button></div>`; }
 function adTable(T, st) {
@@ -2005,6 +2006,7 @@ document.addEventListener('click', async e => {
     case 'clear': await adSet({ st: {} }); render(true); return;
     case 'col': case 'cols': copyText(AJ.sheetColumn(adT, adCk, ds.ad === 'cols'), `일예산 ${adT.sheet.lines}행을 복사했습니다. 시트의 ${AJ.md(adT.apply)} 세팅 열 첫 데이터 행에 붙여넣으세요`); return;
     case 'add': copyText(AJ.newRows(adT, adCk), '새로 추가할 행을 복사했습니다'); return;
+    case 'reply': copyText(adAns.agency.map(x => `- ${x.comment}\n  → ${x.verdict ? `[${x.verdict}] ` : ''}${x.reply}`).join('\n'), '대행사 답변을 복사했습니다'); return;
     case 'msg': copyText(AJ.agency(adT, adCk), '전달문을 복사했습니다'); return;
     case 'log': await adSet({ log: AJ.logItems(adT, adAns, st, adCk) }); toast('조정 이력에 저장했습니다'); render(true); return;
   }
@@ -2015,7 +2017,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'adTo') { await adSet({ to: t.value || '' }); render(true); }
   else if (ds.adm) { const v = parseFloat(t.value.replace(/[,%원\s]/g, '')); AD.mode = { ...(AD.mode || {}), [ds.adm]: v > 0 ? v : null, ts: Date.now() }; await adSave(); adLater(); }
   else if (t.id === 'adOnly') { adOnly = t.checked; render(true); }
-  else if (t.id === 'adMemo') { await adSet({ memo: t.value }); const x = $id('adPr'); if (x) x.value = adPrompt(); }
+  else if (t.id === 'adMemo' || t.id === 'adAgency') { await adSet({ [t.id === 'adMemo' ? 'memo' : 'agency']: t.value }); const x = $id('adPr'); if (x) x.value = adPrompt(); }
   else if (t.id === 'adPrin') { AD.principles = { text: t.value.trim() || AJ.PRINCIPLES, ts: Date.now() }; await adSave(); const x = $id('adPr'); if (x) x.value = adPrompt(); }
   else if (t.id === 'adSheet') adSheetIn(t.value);
   else if (t.id === 'adLink') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 예산시트 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), link: v, ts: Date.now() }; await adSave(); adFetch(); }
@@ -2053,8 +2055,9 @@ async function adSheetIn(txt, src = '', apply = adApply()) {
 }
 // 예산시트 받아오기 — 구글은 브라우저가 직접 읽는 것을 막으므로 Streamlit 서버(app.py)가 대신 받는다
 const adLink = () => (AD.mode && AD.mode.link) || '';
+const adHasLink = () => !!window.DA_SHEET && !!(adLink() || window.DA_SHEET.saved);      // saved = 서버 Secrets 에 링크가 있음
 function adFetch() {
-  if (!window.DA_SHEET || !adLink() || adBusy) return;
+  if (!adHasLink() || adBusy) return;
   const id = adBusy = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; adNet = '';
   window.DA_SHEET.request({ type: 'budget_sheet', id, link: adLink(), apply: adApply() });
   setTimeout(() => { if (adBusy === id) { adBusy = ''; adNet = '시트를 받는 데 너무 오래 걸립니다. 다시 받기를 눌러 주세요'; if (S.page === 'adjust') render(true); } }, 90000);
@@ -2068,7 +2071,7 @@ window.DA_SHEET_RECEIVE = async r => {
 };
 window.DA_SHEET_READY = () => { if (S.page === 'adjust' && R) adAutoFetch(); };
 // 적용일마다 화면을 처음 열 때 한 번 자동으로 받는다. 이미 Claude 답을 넣었으면 건드리지 않는다
-function adAutoFetch() { const k = adApply(); if (adAuto === k || adBusy || !window.DA_SHEET || !adLink() || adDay().answer) return; adAuto = k; setTimeout(adFetch, 0); }
+function adAutoFetch() { const k = adApply(); if (adAuto === k || adBusy || !adHasLink() || adDay().answer) return; adAuto = k; setTimeout(adFetch, 0); }
 // 태블로 당일 실적
 async function adNowIn(text) {
   if (!text.trim()) return;

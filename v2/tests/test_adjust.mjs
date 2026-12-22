@@ -209,3 +209,9 @@ test('월 목표를 넘겨도 지금 세팅에서 늘리지 않으면 복사를 
   assert.equal(T.pools.인스타그램.avail, 0); let ck = A.check(T, null, {}); assert.ok(!ck.errors.some(x => /인스타/.test(x))); assert.ok(ck.warns.some(x => /인스타그램/.test(x)));
   ck = A.check(T, null, { I02: { s: 'ok', v: 90000 } }); assert.match(ck.errors.join(), /인스타그램/); assert.match(A.prompt(T), /남은 금액이 없다/);
 });
+test('대행사 코멘트: 요약에 들어가고 답변을 읽는다 (없으면 요약에 안 나온다)', () => {
+  const T = build(MONTH), p = A.prompt(T, { agency: '골프 증액 필요합니다' });
+  assert.match(p, /## 대행사 코멘트[\s\S]*골프 증액 필요합니다/); assert.match(p, /"agency":\[/); assert.ok(!/대행사 코멘트|"agency"/.test(A.prompt(T)));
+  const a = ans(T, { rows: [], ideas: [], agency: [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.' }, {}] });
+  assert.deepEqual(a.agency, [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.' }]); assert.deepEqual(ans(T, { rows: [] }).agency, []);
+});

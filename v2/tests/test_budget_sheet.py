@@ -55,3 +55,10 @@ def test_errors_are_explained():
     for bad in ('https://example.com/spreadsheets/d/' + 'x' * 44, 'file:///etc/passwd', ''):
         with pytest.raises(bs.SheetError, match='링크'):
             bs.fetch(bad, '2026-12-22', transport=lambda u, t: pytest.fail('요청하면 안 됨'))
+
+
+def test_default_link():
+    class Missing:
+        def get(self, k):
+            raise FileNotFoundError
+    assert bs.default_link({'BUDGET_SHEET_URL': f' {LINK} '}) == LINK and bs.default_link({}) == '' and bs.default_link(Missing()) == ''
