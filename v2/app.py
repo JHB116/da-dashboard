@@ -18,7 +18,7 @@ import budget_sheet as bs
 import gemini_memo as gm
 
 ROOT = Path(__file__).resolve().parent
-SCRIPTS = ('calc.js', 'adjust.js')      # dashboard.html 이 <script src="…"></script> 로 부르는 파일들
+SCRIPTS = ('calc.js', 'adjust.js', 'sales.js')      # dashboard.html 이 <script src="…"></script> 로 부르는 파일들
 DASHBOARD = components.declare_component('da_dashboard_v2', path=str(ROOT / 'streamlit_component'))
 
 st.set_page_config(page_title='DA 광고 실적 대시보드', page_icon='📊', layout='wide', initial_sidebar_state='collapsed')
