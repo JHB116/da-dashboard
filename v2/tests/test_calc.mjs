@@ -130,3 +130,19 @@ test('매일 백업에 딸려 온 지난 목표가 새 목표를 덮지 않는�
   m = C.mergeBackup(m, day(tg('2026-12', undefined, false))); assert.ok(m.targets.monthly_media.포탈['2026-12']);          // 옛 배치로 만든 같은 달 목표
   assert.equal(C.mergeBackup(m, day(tg('2027-01'))).targets.file, '2027-01'); assert.equal(C.mergeBackup(m, only(tg('2026-11'))).targets.file, '2026-11');
 });
+
+test('연간 KPI: 연간 목표 = 월 목표 합, 진행 중인 달은 오늘까지 목표, 예상 = 남은 날 전년 같은 요일 × 전년비', () => {
+  const ds = [], f = { d: [], cost: [], nrev: [] };
+  for (let n = C.dnum('2025-01-01'); n <= C.dnum('2026-12-20'); n++) { const y26 = C.iso(n) >= '2026'; f.d.push(ds.length); ds.push(C.iso(n)); f.cost.push(y26 ? 120 : 100); f.nrev.push(y26 ? 450 : 500); }
+  const r = C.prepare({ dates: ds, dims: {}, n: ds.length, f }), s = { cost: f.cost, nrev: f.nrev }, mon = {};
+  for (let m = 1; m <= 12; m++) mon[`2026-${String(m).padStart(2, '0')}`] = { spend: 3000, rev: 15000 };
+  const T = { monthly: { TOTAL: mon }, weekly: { '2026-12-14': { spend: 700, rev: 3500 } }, weekly_rows: { '2026-12': [['2026-12-01', 600, 3000], ['2026-12-07', 700, 3500], ['2026-12-14', 700, 3500], ['2026-12-21', 1000, 5000]] } };
+  const G = C.goalYear(r, s, T, 'TOTAL', 2026);
+  assert.deepEqual([G.el, G.days, G.left, G.year.t.nrev, G.year.x.nrev, G.year.x.cost], [354, 365, 11, 180000, 354 * 450, 354 * 120]);
+  assert.deepEqual([G.month.state, G.month.t.nrev, G.month.full.nrev, G.year.td.nrev], ['진행 중', 10000, 15000, 175000]);
+  assert.equal(G.year.p.nrev, 354 * 500);                                                         // 전년 = 25.1.2 ~ 25.12.21 (364일 전)
+  // 남은 11일(12/21~31)의 364일 전 = 25.12.22~26.1.1 → 25년 10일 × 500 + 26년 1일 × 450, 이달 전년비 0.9 를 곱한다
+  assert.ok(Math.abs(G.year.fc.nrev - (354 * 450 + (10 * 500 + 450) * 0.9)) < 1e-6); assert.equal(G.week.t.nrev, 3500); assert.equal(G.months[11].x.days, 20);
+  const p = C.goalYear(r, s, T, 'TOTAL', 2025); assert.equal(p, null);                              // 목표가 없는 해
+  T.monthly.TOTAL['2025-03'] = { spend: 1, rev: 1 }; const q = C.goalYear(r, s, T, 'TOTAL', 2025); assert.deepEqual([q.live, q.el, q.year.p, q.month, q.missing.length], [false, 365, null, undefined, 11]);
+});

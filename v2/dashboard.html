@@ -363,6 +363,21 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
 .sa .nm{max-width:none;white-space:normal}
 .sa .grid .rk{display:inline-block;min-width:26px;color:var(--muted);font-weight:600}
 .sa .grid tr.det td{white-space:normal;text-align:left;background:#F8FAFC!important;padding:10px 14px}
+.fold{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}
+.fold::before{content:"▶";font-size:.72em;color:var(--muted,#64748B);margin-right:7px}.fold[aria-expanded="true"]::before{content:"▼"}
+.go{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.go.one{grid-template-columns:minmax(0,1fr)}
+.go .card{padding:12px 14px 10px}
+.go-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:2px}.go-h b{font-size:14px}
+.go-m{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:baseline;gap:0 8px;padding:8px 0 7px;border-top:1px solid var(--grid)}
+.go-m .l{font-size:12.5px}.go-m .v{font-size:20px;font-weight:650;white-space:nowrap}.go-m .r{font-size:12px;color:#64748B;white-space:nowrap}.go-m .r b{font-size:15px;color:var(--ink);margin-left:4px}
+.go-m .s{grid-column:2/4;font-size:12px;color:#64748B;font-variant-numeric:tabular-nums}.go-m .s b{color:var(--ink)}
+.go-b{grid-column:2/4;position:relative;height:17px;margin:4px 0 1px}
+.go-b i,.go-b .f,.go-b .fc{position:absolute;top:6px;height:6px;border-radius:3px}.go-b i{left:0;right:0;background:#E8EDF3}.go-b .f{left:0;background:#1E6FC9}.go-b .fc{background:#A9CBF0}
+.go-b .tk{position:absolute;top:1px;width:2px;height:15px;margin-left:-1px;background:#1F2937}.go-b .ly{position:absolute;top:5px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#fff;border:2px solid #94A3B8}
+.go-f{border-top:1px solid var(--grid);padding-top:7px;font-size:12px;color:#64748B;line-height:1.65}.go-f b{color:var(--ink)}
+.go-lg{display:flex;flex-wrap:wrap;gap:4px 15px;align-items:center;margin:9px 2px 0}.go-lg span{display:inline-flex;align-items:center;gap:6px}.go-lg i{display:inline-block;width:14px;height:6px;border-radius:2px}
+#goalTbl thead tr:nth-child(2) th{text-align:right}#goalTbl th.gh{text-align:center}#goalTbl tr.now td{background:#F0F7FF}#goalTbl tr.tot td{font-weight:700;background:#F8FAFC}#goalTbl tr.fut td{color:#94A3B8}
+@media(max-width:900px){.go{grid-template-columns:1fr}}
 .sa-now{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
 .sa-now .card{padding:12px 14px}
 .sa-now h3{margin:0 0 4px;font-size:13.5px}
@@ -496,7 +511,7 @@ const CHART_KEYS = CHART_GROUPS.flatMap(([, ks]) => ks);
 const CORE = ['cost', 'nrev', 'roas', 'trev', 'troas', 'join', 'jcpa', 'fp', 'fcpa', 'nbr', 'ncpa'];
 const STORE_KEY = 'da-dashboard-v2';
 const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', range: { month: 13, week: 8, day: 7 }, bucket: 'TOTAL',
-  unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
+  unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, goalOpen: true, goalTbl: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
   drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' },
   sales: { vs: 'base', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, q: '', c2: '', div: 'c1', div2: 'st', dn: 5, dall: false, dopen: false, cv: 'c', cm: 'g', cs: 'v', call: false, heat: false },
   bench: { base: 'ex', basis: 'n', met: 'rev', view: 'yoy', tview: 'split', tmet: 'fprt', ttype: '합계', tscale: 'own' }, sv: 9 };
@@ -1362,6 +1377,39 @@ function drawBpu(c) {
   drawGroupCharts(c, { id: 'bpSec', title: 'BPU별 추이', stateKey: 'bpK', desc: `비용출처 ${bucketName()}`, items,
     note: 'BPU = 원천 부서명 그대로 · 조건에 맞는 데이터가 있는 BPU만 표시 · 위쪽 필터 · 비용출처 적용' });
 }
+// ── 연간 KPI 달성률 — 목표 파일의 월 목표 12개월 합 대비. 필터 · 누계/일평균 · 기간 단위를 타지 않는다(연도만 '기준'을 따른다). 계산은 calc.js goalYear
+const gAmt = v => (v == null ? '–' : Math.abs(v) >= 1e8 ? C.fmtNum(v / 1e8, 1) + '억' : C.fmtNum(v / 1e4) + '만');
+const gRoas = x => (x && x.cost > 0 ? x.nrev / x.cost * 100 : null), gPc = (a, b) => (a == null || !(b > 0) ? null : a / b * 100), gP = v => (v == null ? '–' : C.fmtNum(v, 1) + '%');
+const G_M = [['nrev', '거래액', x => (x ? x.nrev : null), gAmt, '달성'], ['cost', '광고비', x => (x ? x.cost : null), gAmt, '소진'], ['roas', 'ROAS', gRoas, v => (v == null ? '–' : C.fmtNum(v) + '%'), '달성']];
+function goalHTML(y) {
+  if (!P.targets) return '';
+  const bk = S.bucket === 'TOTAL(서비스비용미반영)' ? S.bucket : 'TOTAL', key = `goal:${bk}:${y}`;
+  if (cache[key] === undefined) cache[key] = C.goalYear(R, C.daily(R, { bucket: bk }), P.targets, bk, y);
+  const G = cache[key]; if (!G) return '';
+  const dd = n => dshort(C.iso(n)), sp = (a, b) => (a === b ? dd(a) : `${dd(a)}~${dd(b)}`), Y = G.year, naP = G_M.some(([k]) => k !== 'roas' && naYear(C.METRIC[k], y - 1)), prev = p => (naP ? null : p);
+  const pace = gPc(G.el, G.days), yoy = (a, b) => { const d = a == null || !(b > 0) ? null : (a / b - 1) * 100; return d == null ? '–' : C.signed(d); };
+  const bar = (x, t, p, f) => { const L = [x, t, p, f].filter(v => v != null); if (!L.length) return ''; const mx = Math.max(...L) * 1.06 || 1, w = v => Math.max(0, Math.min(100, v / mx * 100)).toFixed(2); return `<div class="go-b" aria-hidden="true"><i></i>${f != null && f > x ? `<span class="fc" style="left:${w(x)}%;width:${(w(f) - w(x)).toFixed(2)}%"></span>` : ''}${x != null ? `<span class="f" style="width:${w(x)}%"></span>` : ''}${t != null ? `<span class="tk" style="left:${w(t)}%"></span>` : ''}${p != null ? `<span class="ly" style="left:${w(p)}%"></span>` : ''}</div>`; };
+  const card = (ti, meta, c, foot) => `<div class="card"><div class="go-h"><b>${esc(ti)}</b><span class="hint">${esc(meta)}</span></div>${G_M.map(([k, n, f, fm, w]) => { const x = f(c.x), t = f(c.t), p = f(prev(c.p)), e = c.year && c.fc ? f(c.fc) : null;      // 달의 눈금은 오늘까지 목표라 월말 예상을 같은 막대에 그리지 않는다
+     return `<div class="go-m" data-goal="${k}"><span class="l">${n}</span><span class="v">${fm(x)}</span><span class="r">${c.fc && c.year && G.live && k !== 'roas' ? (k === 'cost' ? '소진' : '진척') : w}<b>${gP(gPc(x, t))}</b></span>${bar(x, t, p, k === 'roas' ? null : e)}<span class="s">목표 <b>${fm(t)}</b> · 전년비 ${yoy(x, p)}</span></div>`; }).join('')}${foot ? `<div class="go-f">${foot}</div>` : ''}</div>`;
+  const fcTxt = (f, t, n) => (f && t ? `${n} 예상 거래액 <b>${gAmt(f.nrev)}</b>(목표의 <b>${gP(gPc(f.nrev, t.nrev))}</b>) · 광고비 <b>${gAmt(f.cost)}</b>(${gP(gPc(f.cost, t.cost))}) · ROAS <b>${gP(gRoas(f)).replace(/\.\d%/, '%')}</b>` : '');
+  const open = S.goalOpen !== false, wi = G.week && G.week.info;
+  let h = `<section id="goalSec"><div class="sec-h"><h2><button class="fold" type="button" data-goaltg="goalOpen" aria-expanded="${open}">${y}년 연간 KPI 달성률</button></h2><span class="desc">${G.live ? `${dd(G.asof)}까지 · 연간 ${gP(pace)} 경과` : '연간 마감'} · 거래액 ${G.live ? '진척' : '달성'} ${gP(gPc(Y.x && Y.x.nrev, Y.t.nrev))}${G.live ? ` · 연말 예상 ${gP(gPc(Y.fc && Y.fc.nrev, Y.t.nrev))}` : ''} · ${bk === 'TOTAL' ? 'DA 전체' : 'DA 전체(서비스비용 제외)'} · 순결제 기준 · 필터와 무관</span></div>`;
+  if (!open) return h + '</section>';
+  const foot = G.live ? [`${dd(G.asof)}까지 목표(${gAmt(Y.td.nrev)}) 대비 거래액 <b>${gP(gPc(Y.x.nrev, Y.td.nrev))}</b> · 광고비 <b>${gP(gPc(Y.x.cost, Y.td.cost))}</b>`, fcTxt(Y.fc, Y.t, '연말'), G.left > 0 && G.need ? `남은 ${G.left}일 하루 거래액 <b>${gAmt(G.need.nrev)}</b> 필요 · 최근 28일 하루 평균 ${gAmt(G.avg28 && G.avg28.nrev)}` : ''].filter(Boolean).join('<br>') : '';
+  h += `<div class="go${G.live ? '' : ' one'}">${card('연간 누계', `1/1~${dd(G.asof)} · ${G.el}일`, { ...Y, year: true }, foot)}${G.live ? card(`${G.month.m}월 누계`, `${sp(G.month.a, G.month.b)}`, G.month, [G.month.full ? `월 목표 거래액 <b>${gAmt(G.month.full.nrev)}</b> · 광고비 <b>${gAmt(G.month.full.cost)}</b>` : '', fcTxt(G.month.fc, G.month.full, '월말')].filter(Boolean).join('<br>')) + card(`이번 주 · ${wi.m}월 ${wi.w}주차`, sp(G.week.a, G.week.b), G.week, G.week.full ? `주 목표 거래액 <b>${gAmt(G.week.full.nrev)}</b> · 광고비 <b>${gAmt(G.week.full.cost)}</b> (${sp(G.week.a, G.week.end)})` : '이 주의 목표가 목표 파일에 없습니다.') : ''}</div>
+    <div class="go-lg hint"><span><i style="background:#1E6FC9"></i>실적</span>${G.live ? '<span><i style="background:#A9CBF0"></i>연말 예상</span>' : ''}<span><i style="background:#1F2937;width:2px;height:12px"></i>목표</span><span><i style="background:#fff;border:2px solid #94A3B8;width:8px;height:8px;border-radius:50%;box-sizing:border-box"></i>전년 같은 요일</span><button class="btn" type="button" data-goaltg="goalTbl" aria-expanded="${!!S.goalTbl}">월별 달성률 ${S.goalTbl ? '접기' : '펼치기'}</button></div>`;
+  if (G.missing.length) h += `<p class="hint neg" style="margin:6px 2px 0">목표 파일에 ${G.missing.map(k => +k.slice(5) + '월').join(' · ')} 목표가 없어, 연간 목표는 나머지 달만 더한 값입니다.</p>`;
+  if (S.goalTbl) {
+    const mo = WON() ? v => (v == null ? '–' : C.fmtNum(v)) : v => (v == null ? '–' : C.fmtNum(v / 1e6, 1)), u = WON() ? '원' : '백만원';
+    const td = (t, v, c = '') => `<td${c ? ` class="${c}"` : ''} data-csv="${v == null || !isFinite(v) ? '' : +v.toFixed(2)}">${t}</td>`, dl = (a, b) => { const d = a == null || !(b > 0) ? null : (a / b - 1) * 100; return td(d == null ? '–' : `<span class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${C.signed(d)}</span>`, d); };
+    const ach = (v, good) => td(v == null ? '–' : `<b class="${good ? (v >= 100 ? 'pos' : 'neg') : ''}">${gP(v)}</b>`, v);
+    const row = (n, cls, x, t, p, cum) => { const X = x || {}, T = t || {}, Q = prev(p) || {}; return `<tr class="${cls}"><td data-csv="${esc(n)}">${esc(n)}</td>${td(mo(T.nrev), T.nrev, 'bl')}${td(mo(X.nrev), X.nrev)}${ach(gPc(X.nrev, T.nrev), true)}${dl(X.nrev, Q.nrev)}${td(mo(T.cost), T.cost, 'bl')}${td(mo(X.cost), X.cost)}${ach(gPc(X.cost, T.cost))}${dl(X.cost, Q.cost)}${td(gRoas(t) == null ? '–' : C.fmtNum(gRoas(t)) + '%', gRoas(t), 'bl')}${td(gRoas(x) == null ? '–' : C.fmtNum(gRoas(x)) + '%', gRoas(x))}${ach(gPc(gRoas(x), gRoas(t)), true)}${td(gP(cum), cum, 'bl')}</tr>`; };
+    let cum = 0; const body = G.months.map(m => { if (m.x) cum += m.x.nrev; return row(`${m.m}월${m.state === '진행 중' ? ` (${dd(m.b)}까지)` : ''}`, m.state === '진행 중' ? 'now' : m.state === '예정' ? 'fut' : '', m.x, m.t, m.x ? m.p : null, m.x ? gPc(cum, Y.t.nrev) : null); }).join('');
+    h += `<div class="card tbl-wrap" style="margin-top:10px"><table class="grid" id="goalTbl"><thead><tr class="h1"><th rowspan="2">월</th><th colspan="4" class="gh">거래액(순결제)</th><th colspan="4" class="gh">광고비</th><th colspan="3" class="gh">ROAS</th><th rowspan="2" class="bl"><b>연간 목표 진척</b>누적 거래액</th></tr><tr>${['목표', '실적', '달성률', '전년비'].map((t, i) => `<th><b>${t}</b>${i < 2 ? u : ''}</th>`).join('')}${['목표', '실적', '소진율', '전년비'].map((t, i) => `<th><b>${t}</b>${i < 2 ? u : ''}</th>`).join('')}<th><b>목표</b></th><th><b>실적</b></th><th><b>달성률</b></th></tr></thead><tbody>${body}${row(G.live ? '연간(누계 / 연간 목표)' : '연간', 'tot', Y.x, Y.t, Y.p, gPc(Y.x.nrev, Y.t.nrev))}</tbody></table></div>
+      <p style="margin:6px 0 0"><button class="btn" data-csv-for="goalTbl" data-name="DA_연간KPI_${y}">CSV</button></p>`;
+  }
+  return h + `<p class="hint" style="margin:6px 2px 0">연간 목표 = 목표 파일의 월 목표 합. 진행 중인 달 · 주는 마지막 데이터 날짜까지의 목표와 견줍니다(실적 요약표와 같은 기준).${G.live ? ` 예상 = 지금까지 실적 + 남은 날의 전년 같은 요일 실적 × ${G.byMonth ? `${G.month.m}월` : '최근 28일'} 전년비${G.noPrev ? '(전년 자료가 없으면 최근 28일 평균)' : ''}이며, 앞으로 바뀔 예산은 반영하지 않습니다.` : ''}</p></section>`;
+}
 function renderSummary(main) {
   const c = ctx(), { s, ps, sh, at } = c;
   const filt = filterSummary(), hasY2 = hasYoy2();
@@ -1382,6 +1430,7 @@ function renderSummary(main) {
     <div class="grp">${main0[0]}</div><div class="tiles">${main0[1].map(tile).join('')}</div>
     <div class="bar2 grp-tg"><span class="field">다른 지표</span>${rest.map(([g]) => `<button class="chip" data-grp="${esc(g)}" aria-pressed="${open.has(g)}" >${esc(g)}</button>`).join('')}<button class="lnk" data-grp-all="${rest.every(([g]) => open.has(g)) ? '0' : '1'}">${rest.every(([g]) => open.has(g)) ? '모두 접기' : '모두 보기'}</button></div>
     ${rest.filter(([g]) => open.has(g)).map(([g, ks]) => `<div class="grp">${g}</div><div class="tiles">${ks.map(tile).join('')}</div>`).join('')}</section>`;
+  h += goalHTML(at.y);
   const ys = yearSeries(s, ps, sh, at);
   const draft = draftCards(c, sAt, c.custom ? sCu : sY1, c.custom ? '비교 기간' : '전년', c.custom ? c.cmpIdx : y1Idx, atCur, tgt) + '\n\n' + draftTrend(c, ys);
   h += `<section>${memoHTML('summary', '리뷰 메모', at, draft)}</section>`;
@@ -2841,6 +2890,7 @@ document.addEventListener('click', e => {
   if (ds.page) { S.page = ds.page; render(); window.scrollTo(0, 0); return; }
   if (ds.set) { S[ds.set] = ds.v; if (ds.set === 'grain') S.at = ''; render(true); return; }
   if (ds.bucket != null) { S.bucket = ds.bucket; render(true); return; }
+  if (ds.goaltg) { S[ds.goaltg] = ds.goaltg === 'goalOpen' ? S.goalOpen === false : !S[ds.goaltg]; render(true); return; }
   if (ds.cols) { S.cols = ds.cols; render(true); return; }
   if (ds.dcols) { S.drill.cols = ds.dcols; render(true); return; }
   if (ds.tw != null) { const o = new Set(S.drill.tg); o.has(ds.tw) ? o.delete(ds.tw) : o.add(ds.tw); S.drill.tg = [...o]; render(true); return; }
