@@ -10,6 +10,7 @@
   {"monthly": {묶음: {"YYYY-MM": {"spend", "rev"}}},
    "weekly": {"월요일 YYYY-MM-DD": {"spend", "rev"}},
    "weekly_rows": {"YYYY-MM": [["시작일", spend, rev], …]},   # 진행 중인 달 MTD 목표용
+   "monthly_media": {"SNS"|"버즈빌"|"포탈": {"YYYY-MM": {"spend", "rev"}}},   # 신규 양식만
    "file": 파일명}
 """
 from __future__ import annotations
@@ -38,7 +39,7 @@ def parse_targets(data: bytes, name: str = '') -> dict:
     sheets = xls.sheet_names
     if '월TOTAL요약(누계)' in sheets or '통합_전체' in sheets or '누계' in sheets:
         media = ['SNS', '버즈빌', '포탈']
-        total = {}
+        total, by_media = {}, {m: {} for m in media}
         if '월TOTAL요약(누계)' in sheets:
             d = pd.read_excel(xls, sheet_name='월TOTAL요약(누계)', header=0)
             d.columns = [str(c).strip() for c in d.columns]
@@ -49,9 +50,14 @@ def parse_targets(data: bytes, name: str = '') -> dict:
                     continue
                 sp = sum(_num(r.get(f'{m}_광고비')) for m in media)
                 rv = sum(_num(r.get(f'{m}_거래액')) for m in media)
+                for m in media:                       # 매체별 월 목표 — 캠페인 조정의 '예산 우선'이 포탈 목표를 쓴다
+                    a, b = _num(r.get(f'{m}_광고비')), _num(r.get(f'{m}_거래액'))
+                    if a or b:
+                        by_media[m][f'{y}-{mo:02d}'] = {'spend': a, 'rev': b}
                 if sp or rv:
                     total[f'{y}-{mo:02d}'] = {'spend': sp, 'rev': rv}
         out['monthly']['TOTAL'] = total
+        out['monthly_media'] = by_media
         out['monthly']['TOTAL(서비스비용미반영)'] = total
         wk_sheet = next((s for s in ('통합_전체', '누계') if s in sheets), None)
         if wk_sheet:

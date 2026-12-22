@@ -689,7 +689,8 @@ def build(row_paths=(), y24_paths=(), base: dict | None = None, use_cache: bool 
     return {'format': FORMAT, 'version': VERSION, 'created': dt.datetime.now().isoformat(timespec='seconds'),
             'lastDate': src['to'], 'source': src, 'row': sec, 'af': af_sec,
             'quality': quality_payload(dup_new, (base or {}).get('quality'), new),
-            'targets': (base or {}).get('targets'), 'memos': (base or {}).get('memos') or {}}
+            'targets': (base or {}).get('targets'), 'memos': (base or {}).get('memos') or {},
+            **({'adjust': base['adjust']} if base and base.get('adjust') else {})}      # 캠페인 조정 기록은 그대로 옮긴다
 
 
 def quality_payload(dup_frames: list, base_q: dict | None, new: pd.DataFrame | None) -> dict:

@@ -27,6 +27,8 @@ def test_targets_match_old(tmp_path):
     data = f.read_bytes()
     o, n = old.load_targets_from_report(data), tgm.parse_targets(data, f.name)
     assert n['monthly']['TOTAL']
+    for k, v in n['monthly']['TOTAL'].items():      # 매체별 월 목표의 합 = 전체
+        assert abs(sum(m[k]['spend'] for m in n['monthly_media'].values()) - v['spend']) < 1
     for k, v in n['monthly']['TOTAL'].items():
         ov = o['monthly']['TOTAL'][(int(k[:4]), int(k[5:]))]
         assert abs(ov['spend'] - v['spend']) < 1 and abs(ov['rev'] - v['rev']) < 1

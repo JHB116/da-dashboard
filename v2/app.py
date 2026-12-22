@@ -16,7 +16,7 @@ import streamlit.components.v1 as components
 import gemini_memo as gm
 
 ROOT = Path(__file__).resolve().parent
-MARKER = '<script src="calc.js"></script>'
+SCRIPTS = ('calc.js', 'adjust.js')      # dashboard.html 이 <script src="…"></script> 로 부르는 파일들
 DASHBOARD = components.declare_component('da_dashboard_v2', path=str(ROOT / 'streamlit_component'))
 
 st.set_page_config(page_title='DA 광고 실적 대시보드', page_icon='📊', layout='wide', initial_sidebar_state='collapsed')
@@ -35,16 +35,18 @@ st.markdown(
 
 @st.cache_data(show_spinner=False)
 def page(stamp):
-    """dashboard.html + calc.js 를 한 장으로 — stamp(수정시각)가 바뀌면 다시 읽는다"""
+    """dashboard.html + 스크립트를 한 장으로 — stamp(수정시각)가 바뀌면 다시 읽는다"""
     html = (ROOT / 'dashboard.html').read_text(encoding='utf-8')
-    calc = (ROOT / 'calc.js').read_text(encoding='utf-8')
-    if MARKER not in html:
-        raise RuntimeError('dashboard.html 에서 calc.js 를 넣을 자리를 찾지 못했습니다')
-    return html.replace(MARKER, f'<script>\n{calc}\n</script>', 1)
+    for name in SCRIPTS:
+        marker = f'<script src="{name}"></script>'
+        if marker not in html:
+            raise RuntimeError(f'dashboard.html 에서 {name} 를 넣을 자리를 찾지 못했습니다')
+        html = html.replace(marker, f"<script>\n{(ROOT / name).read_text(encoding='utf-8')}\n</script>", 1)
+    return html
 
 
 api_key, model = gm.load_config(st.secrets)
-stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', 'calc.js'))
+stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', *SCRIPTS))
 request = DASHBOARD(
     html=page(stamp), pageStamp='|'.join(map(str, stamp)),
     gemini={'configured': bool(api_key), 'model': st.session_state.get('gemini_model', model)},
