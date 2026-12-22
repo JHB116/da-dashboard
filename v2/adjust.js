@@ -247,6 +247,17 @@
     }
     return used;
   }
+  // 시트에는 e영업 · 브랜드비용인데 로우에 거래액확대 · 신규고객확대로 적힌 실적은 시트를 따른다 → 월 목표에서 쓴 돈에 들어가지 않는다.
+  // 원본은 그대로 두고 조정 화면의 색인만 바꾼다. 로우가 고쳐지면 바꿀 것이 없어진다
+  function asSheet(X, rows) {
+    const to = new Map(), put = (m, k, i) => { let l = m.get(k); if (!l) m.set(k, l = []); l.push(i); };
+    for (const r of rows) if (r.via === 'pno' && !POOL.includes(r.src)) for (const i of r.idx) to.set(i, r.src);
+    if (!to.size) return X;
+    const by = new Map(), sns = new Map();
+    for (const [k, l] of X.by) { const q = k.split('|'), pool = POOL.includes(q[2]); for (const i of l) put(by, pool && to.has(i) ? [q[0], q[1], to.get(i), q[3]].join('|') : k, i); }
+    for (const [k, l] of X.sns) for (const i of l) put(sns, POOL.includes(k) && to.has(i) ? to.get(i) : k, i);
+    return { ...X, by, sns };
+  }
   function signals(X, r, y, setY) {
     const s = [], a = r.t7, b = r.p7, d = r.t1, k = r.k7, q = r.kp;
     if (a.imp >= 5000 && b.imp >= 5000 && k.ctr < q.ctr * 0.8) s.push('CTR 저하');
@@ -314,7 +325,7 @@
     const gap = []; for (let n = Math.max(mon, lastN + 1); n < apply; n++) gap.push(n);   // 로우가 아직 없는 날 = 세팅대로 쓴 것으로 본다
     const rows = sheet.rows, scope = rows.filter(r => r.scope);
     for (const r of rows) r.fixed = r.total != null || r.src === 'e영업' || r.src === '브랜드비용';
-    link(X, rows); const igUsed = linkIg(X, rows), tgtN = targeting(rows, opt.mix, apply);
+    link(X, rows); const igUsed = linkIg(X, rows); X = asSheet(X, rows); const tgtN = targeting(rows, opt.mix, apply);
     for (const r of scope) {
       const plan = sheet.days.map(n => planOn(sheet, r, n)), i0 = sheet.days.indexOf(apply);
       r.plan = plan; r.cur = plan[i0] || 0;
@@ -526,9 +537,11 @@
       bad.push({ r, hint });
     }
     for (const x of bad) x.r.hint = x.hint;
+    // 이번 주 시트에 없는 집행이 지난주부터 돌던 것인지. avg = 지난주 하루 평균(돈을 쓴 날 기준)
+    const w0 = T.mon, before = l => { const t = total(X, l, w0 - 7, w0 - 1); return { old: t.cost > 0, avg: t.days ? t.cost / t.days : 0 }; };
     const keys = new Set(scope.map(r => [r.media, r.product, r.src, r.pno].join('|'))), extra = [], loose = new Set(scope.flatMap(r => (r.via ? r.idx : [])));
-    for (const [k, l] of X.by) if (!keys.has(k) && !k.startsWith(IG)) { const t = total(X, l.filter(i => !loose.has(i)), y, y); if (t.cost >= 5000) { const [m, p, s, n] = k.split('|'); extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, name: X.lab.sub[X.at('sub', l[l.length - 1])] || '' }); } }
-    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, name: o.nm });
+    for (const [k, l] of X.by) if (!keys.has(k) && !k.startsWith(IG)) { const free = l.filter(i => !loose.has(i)), t = total(X, free, y, y); if (t.cost >= 5000) { const [m, p, s, n] = k.split('|'); extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, ...before(free), name: X.lab.sub[X.at('sub', l[l.length - 1])] || '' }); } }
+    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, ...before(o.l), name: o.nm });
     extra.sort((a, b) => b.cost - a.cost);
     const ok = need.filter(r => r.idx.length).length;
     return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, shared: scope.filter(r => r.shared && r.state === 'run'), other: [...X.other].map(([name, cost]) => ({ name, cost })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
@@ -565,8 +578,8 @@
     for (const k of KEYS) { const at = new Map(); f[k] = rows.map(({ v }) => { const x = v[k] || ''; if (!at.has(x)) at.set(x, at.size); return at.get(x); }); dims[k] = [...at.keys()]; }
     for (const m of MET) f[m] = rows.map(x => x.m[m] || 0);
     if (c.m.nrev == null) f.nrev = f.trev.slice();
-    const X2 = indexRaw(C.prepare({ dates: [td.date], dims, f, n: rows.length })), D = C.dnum(td.date), cl = scope.map(r => ({ ...r }));
-    link(X2, cl); linkIg(X2, cl);
+    let X2 = indexRaw(C.prepare({ dates: [td.date], dims, f, n: rows.length })); const D = C.dnum(td.date), cl = scope.map(r => ({ ...r }));
+    link(X2, cl); linkIg(X2, cl); X2 = asSheet(X2, cl);
     const cnt = new Map(); for (const r of cl) for (const i of r.idx) cnt.set(i, (cnt.get(i) || 0) + 1);      // 두 그룹 중 어느 쪽인지 가를 수 없는 실적은 똑같이 나눈다
     cl.forEach((r, j) => { if (!r.idx.length) return; const o = zero(); for (const i of r.idx) for (const m of MET) o[m] += X2.ds.f[m][i] / cnt.get(i); scope[j].now = { ...o, shared: r.shared }; });
     const sofar = {}; for (const m of MEDIA) sofar[m] = total(X2, collect(X2, k => k[0] === m && POOL.includes(k[2])), D, D);
@@ -633,6 +646,8 @@
     }
     const gid = new Map(); for (const r of T.scope) if (r.gid) gid.set(r.gid, [...(gid.get(r.gid) || []), r]);
     for (const [g, l] of gid) if (new Set(l.map(r => r.product)).size > 1) add(0, '그룹ID 중복', `${g}가 ${l.map(r => `${r.id} ${r.product}`).join(', ')}에 똑같이 적혀 있습니다.`);
+    const late = T.y >= T.mon ? T.linked.extra.filter(x => x.old) : [];
+    if (late.length) add(1, '지난주 기획전이 아직 소진 중', `이번 주 시트에 없는 ${late.length}건이 ${md(T.y)}에 ${won(sum(late, x => x.cost))}원을 썼습니다. 끝난 기획전이면 매체에서 꺼졌는지 확인해 주세요. 아래 목록에 있습니다.`);
     for (const b of T.linked.bad) add(1, '로우와 연결 안 됨', `${b.r.id} ${label(b.r)} (${b.r.src}${b.r.pno ? ' · ' + b.r.pno : ''}): ${b.hint}.`);
     return out.sort((a, b) => b.lv - a.lv);
   }

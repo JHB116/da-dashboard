@@ -1996,10 +1996,12 @@ function adSummary(T) {
     return `<tr><td data-rk="${esc(c.key)}">${esc(c.pno)} ${esc(c.name)}</td><td>${esc(c.src)}</td><td>${c.total ? adWon(c.total) : '<span class="neg">A열에 없음</span>'}</td><td>${adWon(c.spent)}</td><td>${c.total ? adWon(c.rest) : '–'}</td><td>${adWon(now)}</td><td class="${planOver ? 'neg' : ''}">${adWon(plan)}</td><td class="${over ? 'neg' : ''}">${adWon(done)}</td><td>${c.rows.map(r => `${r.id} ${r.total == null ? '–' : adWon(r.total)}`).join(' · ')}</td><td>${planOver ? `<button class="btn" data-ad-fit="${esc(c.key)}">총액에 맞추기</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
   return h + '</section>';
 }
+// 로우에는 소진이 있는데 이번 주 시트에 없는 집행
+const adExtra = (T, l, title, tip, open) => (l.length ? `<details${open ? ' open' : ''}><summary>${title} ${l.length}건 · ${AJ.md(T.y)} ${adWon(l.reduce((a, x) => a + x.cost, 0))}원</summary><p class="hint">${tip}</p><ul class="card ad-al">${l.slice(0, 30).map(x => `<li>${esc(x.media)} ${esc(x.product)} · ${esc(x.src)} · ${esc(x.pno || '기획전번호 없음')} ${esc(x.name)} · ${adWon(x.cost)}원${x.old ? ` <span class="hint">지난주 하루 평균 ${adWon(x.avg)}원</span>` : ''}</li>`).join('')}</ul></details>` : '');
 function adAlerts(T) {
   const L = T.linked;
   return `<section><div class="sec-h"><h2>먼저 볼 것</h2><span class="desc">${T.alerts.length}건</span></div>${T.alerts.length ? `<ul class="card ad-al">${T.alerts.map(a => `<li><b class="${a.lv === 2 ? 'neg' : ''}">${esc(a.title)}</b>${esc(a.text)}</li>`).join('')}</ul>` : '<div class="card pad">확인할 것이 없습니다.</div>'}
-    ${L.extra.length ? `<details><summary>로우에는 어제 소진이 있는데 시트에 없는 집행 ${L.extra.length}건</summary><ul class="card ad-al">${L.extra.slice(0, 30).map(x => `<li>${esc(x.media)} ${esc(x.product)} · ${esc(x.src)} · ${esc(x.pno || '기획전번호 없음')} ${esc(x.name)} · ${adWon(x.cost)}원</li>`).join('')}</ul></details>` : ''}
+    ${T.y >= T.mon ? adExtra(T, L.extra.filter(x => x.old), '지난주부터 돌던 집행 (이번 주 시트에 없음)', '끝난 기획전이면 매체에서 꺼졌는지 확인하고, 계속 돌릴 것이면 시트에 행을 넣어 주세요. 꺼지면 다음 로우부터 이 목록에서 사라집니다. 쓴 돈은 월 소진에 들어갑니다.', true) + adExtra(T, L.extra.filter(x => !x.old), '이번 주에 새로 잡힌 집행 (시트에 없음)', '시트에 행이 빠졌거나 로우의 기획전번호가 시트와 다른 경우입니다.', true) : adExtra(T, L.extra, `지난주 집행 (이번 주 시트에 없음)`, `로우가 ${AJ.md(T.y)}까지라 지난주 기획전이 함께 나옵니다. 이번 주 로우가 들어오면 아직 도는 것만 남습니다.`, false)}
     ${L.other.length ? `<details><summary>상품을 알아보지 못해 계산에서 뺀 로우 상품 ${L.other.length}개</summary><p class="hint">${L.other.slice(0, 20).map(x => `${esc(x.name)} ${adWon(x.cost)}원`).join(' · ')}</p></details>` : ''}</section>`;
 }
 function adClaude(d) {
@@ -2033,7 +2035,7 @@ function adTable(T, st) {
     ${AJ.MEDIA.map(m => { const rs = rows.filter(r => r.media === m); return rs.length ? `<div class="grp">${m}</div><div class="card tbl-wrap"><table class="grid" data-ht="ad-${m}"><thead><tr><th><b>캠페인</b>그룹 · 기획전</th><th><b>상품</b>비용출처</th><th style="text-align:left"><b>타겟팅</b>${AD.mix ? '최적화' : '미디어믹스 링크 필요'}</th><th><b>상태</b></th><th><b>지금</b></th><th title="단순 규칙으로 낸 비교용 금액"><b>참고안</b></th><th><b>Claude 제안</b></th><th><b>적용 금액</b></th><th></th>${adAns ? '<th style="text-align:left"><b>이유</b></th>' : ''}${T.now ? `<th><b>오늘 거래액</b>${T.now.hasCost ? '광고비 · ROAS' : `${T.now.hour}시까지`}</th>` : ''}<th><b>${AJ.md(T.y)} 소진</b>소진율</th>${ms.map(m => `<th><b>${esc(m.n)}</b></th>`).join('')}</tr></thead><tbody><tr class="chg"><td><b>${m} 합계</b><span class="sub">보이는 행</span></td>${'<td></td>'.repeat(mid)}${cells([...new Set(rs.flatMap(r => r.idx))])}</tr>${rs.map(tr).join('')}</tbody></table></div>` : ''; }).join('')}</section>`;
 }
 // 로우와 이어지지 않았거나 다른 방법으로 이은 행의 설명
-const adLk = r => (r.hint ? `<span class="sub neg">로우와 연결 안 됨: ${esc(r.hint)}</span>` : r.via === 'name' ? '<span class="sub">로우에 이 기획전번호가 없어 같은 이름 그룹의 실적으로 보여 줍니다</span>' : r.via === 'pno' ? '<span class="sub">로우의 비용출처가 시트와 달라 기획전번호로 이었습니다</span>' : r.shared ? '<span class="sub">옆 그룹과 실적이 섞여 있습니다</span>' : '');
+const adLk = r => (r.hint ? `<span class="sub neg">로우와 연결 안 됨: ${esc(r.hint)}</span>` : r.via === 'name' ? '<span class="sub">로우에 이 기획전번호가 없어 같은 이름 그룹의 실적으로 보여 줍니다</span>' : r.via === 'pno' ? '<span class="sub">로우의 비용출처가 시트와 달라 기획전번호로 이었습니다' + (r.fixed ? `. 시트대로 ${esc(r.src)}으로 계산합니다` : '') + '</span>' : r.shared ? '<span class="sub">옆 그룹과 실적이 섞여 있습니다</span>' : '');
 const adTg = r => `<td class="tg">${r.tgt ? `${esc(r.tgt.text)}<span class="sub">${esc([r.tgt.opt, r.tgt.how === '미디어믹스' ? r.tgt.week : `${r.tgt.how} ${r.tgt.week}`].filter(Boolean).join(' · '))}</span>` : '–'}</td>`;
 function adIdeas(T, st) {
   if (!adAns) return '';

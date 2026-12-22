@@ -258,7 +258,20 @@ test('인스타그램: 시트는 e영업인데 로우 비용출처가 거래액�
   const T = build({ X }, F.sheet([...F.ROWS, row('여성', '350,000'), row('ACC', '350,000')])), g = t => T.scope.find(r => r.media === '인스타그램' && r.grp === `패밀리세일(${t})`);
   assert.equal(g('여성').via, 'pno'); assert.equal(g('여성').t1.cost, 90000); assert.equal(g('ACC').t1.cost, 60000);        // 어느 쪽인지 모르는 남성은 두 행에 함께 보이고 표시된다
   assert.ok(g('여성').shared); assert.ok(!T.linked.extra.some(x => x.pno === '900003')); assert.ok(T.linked.extra.some(x => x.pno === '900088'));
+  // 시트대로 e영업으로 본다: 거래액확대에서 쓴 돈(SNS 월 목표 · 인스타그램)에서 빠지고 e영업 총액에는 한 번만 들어간다
+  const T0 = build({}, F.sheet()), sp = (t, k) => t.months.SNS.bySrc[k].cost;
+  assert.equal(sp(T, '거래액확대'), sp(T0, '거래액확대')); assert.equal(T.months.SNS.spent, T0.months.SNS.spent); assert.equal(T.pools.인스타그램.spent, T0.pools.인스타그램.spent);
+  assert.ok(T.caps.find(c => c.src === 'e영업' && c.pno === '900003').spent - T0.caps.find(c => c.src === 'e영업' && c.pno === '900003').spent === 130000);
   // 시트에 같은 번호의 거래액확대 행이 있으면 그쪽이 먼저다
   const T2 = build({ X }, F.sheet([...F.ROWS, row('여성', '350,000'), ['', '거래액확대', '인스타그램', '이미지', '세일시즌', '세일시즌', '', '900003', '집행중', ['50,000']]]));
   assert.equal(T2.scope.find(r => r.grp === '세일시즌').t1.cost, 130000); assert.equal(T2.scope.find(r => r.media === '인스타그램' && r.src === 'e영업').idx.length, 0);
+});
+
+test('이번 주 시트에 없는 집행: 지난주부터 돌던 것과 새로 잡힌 것을 나누고, 아직 소진 중이면 알린다', () => {
+  const x = build().linked.extra.find(e => e.pno === '900088'); assert.ok(x.old); assert.equal(x.avg, 30000);
+  assert.ok(build().alerts.some(a => a.title === '지난주 기획전이 아직 소진 중' && a.text.includes('30,000원')));
+  const w = F.raw(), last = w.dates.length - 1, k = w.dims.pno.indexOf('900088'); w.f.cost = w.f.cost.map((c, i) => (w.f.pno[i] === k && w.f.d[i] !== last ? 0 : c));
+  const T = build({ X: A.indexRaw(C.prepare(w)) }); assert.equal(T.linked.extra.find(e => e.pno === '900088').old, false); assert.ok(!T.alerts.some(a => a.title === '지난주 기획전이 아직 소진 중'));
+  // 로우가 지난주 일요일까지면 지난주 집행이 보이는 것이 당연하므로 알리지 않는다
+  assert.ok(!build({ X: A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-20'))) }).alerts.some(a => a.title === '지난주 기획전이 아직 소진 중'));
 });
