@@ -947,19 +947,40 @@
     };
     const byTag = (l, v) => { const tags = new Set(l.map(x => x.tag).filter(Boolean)); if (tags.size < 2) return l; const k = igSame(cmtKey(v)), on = [...tags].filter(t => k.includes(t)); return on.length ? l.filter(x => !x.tag || on.includes(x.tag)) : l; };
     const pick = (l, f, own) => { const a = fit(l, f); return a.length ? a : fit(l, own); };      // 제목 줄과 다른 매체의 이름이 나오면 그 줄에 적힌 것만으로 찾는다
+    // 'ACC/골프/여성(ADID)'처럼 묶어 쓴 이름 → 하나하나 찾아 모두 붙인다. 앞에 적힌 상품 · 행사는 뒤의 이름에, 뒤에 적힌 타겟은 앞의 이름에도 걸린다
+    const byList = (l, v, f, own, min = 2) => {      // min 1 = '여성'처럼 흔한 낱말 하나만 적힌 줄
+      const ps = String(v).split(/\s*[/,·+&]\s*|\s+및\s+/).map(x => x.trim()).filter(Boolean); if (ps.length < min) return null;
+      const fs = ps.map(facts); let md = null;
+      fs.forEach(x => { if (x.media.length || x.product.length) md = x; else if (md) { x.media = md.media; x.product = md.product; } else { x.media = f.media; x.product = f.product; } });
+      for (let i = fs.length - 1, tg = null; i >= 0; i--) { if (fs[i].tg.length) tg = fs[i].tg; else fs[i].tg = tg || (own.tg.length ? [] : f.tg); if (!fs[i].src.length) fs[i].src = f.src; }
+      const at = (x, w) => { const g = cmtKey(core(x.r.grp)).replace(/adid|관심사/g, ''), k = igSame(w); const t = [igSame(g), ...x.names.map(n => igSame(n.replace(/adid|관심사/g, '')))]; return t[0] === k ? 4 : t[0].startsWith(k) || t[0].endsWith(k) ? 3 : t[0].includes(k) ? 2 : t.slice(1).some(n => n.startsWith(k) || n.endsWith(k) || (k.length > 2 && n.includes(k))) ? 1 : 0; };
+      const out = new Set(), used = [], miss = []; let hits = 0, base = null;
+      ps.forEach((p, i) => {
+        const ws = p.split(/[\s()[\]{}|:_~]+/).map(cmtKey).filter(w => w.length > 1 && !/^[\d.%]+(원|만원?|천원?|일|주|월|종)?$/.test(w) && (!GENERIC.test(w) || /^(여성|남성|여성의류|이미지|아울렛)$/.test(w)));
+        const pool = fit(l, fs[i]), got = ws.map(w => { const s = pool.map(x => [x, at(x, w)]), top = Math.max(0, ...s.map(y => y[1])); return top ? { w, l: s.filter(y => y[1] === top).map(y => y[0]) } : null; }).filter(Boolean);
+        if (!got.length) { if (ws.length === 1) miss.push(p); return; }
+        let cur = got[0].l; for (const g of got.slice(1)) { const both = cur.filter(x => g.l.includes(x)), wide = cur.filter(x => at(x, g.w)); cur = both.length ? both : wide.length ? wide : cur; }
+        if (got.length > 1 && !base) base = got[0].w; else if (base) { const both = pool.filter(x => at(x, base) && got.every(g => at(x, g.w))); if (both.length) cur = both; }
+        hits++; got.forEach(g => used.push(g.w)); cur.forEach(x => out.add(x));
+      });
+      return hits >= min ? { l: l.filter(x => out.has(x)), used, miss } : null;
+    };
     const rest = (v, used) => { let k = cmtKey(v); for (const w of [...used, '카카오', '네이버', '인스타그램', '인스타', '메타', '디스플레이', '모먼트', '비즈보드', '스마트채널', '홈피드', '카탈로그', '이미지', '동영상', 'adid', '관심사', '거래액확대', '신규고객확대', 'e영업', '기획전', '캠페인', '그룹', '관련', '의견', '코멘트', '전체']) k = k.split(cmtKey(w)).join(''); return k.replace(/\d+/g, ''); };
     const out = []; let ctx = null, prev = null;
     for (const raw of String(text || '').split(/\r?\n/)) {
       const line = raw.replace(/\t+/g, ' ').trim(), k = cmtKey(line);
       if (!k || /^(안녕하세요|안녕하십니까|감사합니다|수고하세요|수고하십니다|고맙습니다|확인부탁드립니다|금일의견드립니다)/.test(k) && k.length < 25) continue;
-      const own = facts(line), sub = /^(ㄴ|└|→|->|=>|↳|>)/.test(line) || /^[ \t]{2,}/.test(raw);
+      // 'ACC/골프(ADID) - 단가 부담 …'은 앞쪽이 대상, 뒤쪽이 의견. 앞쪽에서 행을 찾으면 뒤쪽에 나온 이름은 보지 않는다
+      const cut = line.replace(/^[-•*·]\s*/, '').split(/\s+[-–—:>]+\s+|:\s+|\s*(?:→|->|=>)\s*/).filter(x => cmtKey(x)), who = cut.length > 1 && !/^(ㄴ|└|↳)$/.test(cut[0]) && (() => { const o = facts(cut[0]), n = cut[0].match(/\d{6,}/g) || []; return byList(rs, cut[0], o, o, 1) || byName(rs, cut[0]).l.length || rs.some(x => x.r.pno && n.includes(x.r.pno)); })() ? cut[0] : line;
+      const own = facts(who), sub = /^(ㄴ|└|→|->|=>|↳|>)/.test(line) || /^[ \t]{2,}/.test(raw);
       const f = { ...own }; if (ctx) { if (!own.media.length && !own.product.length) { f.media = ctx.f.media; f.product = ctx.f.product; } else if (!own.product.length && ctx.f.product.length && own.media.every(m => ctx.f.media.includes(m))) f.product = ctx.f.product; if (!own.tg.length) f.tg = ctx.f.tg; if (!own.src.length) f.src = ctx.f.src; }
       const ids = (line.match(/(?:^|[^A-Za-z0-9])([KNI]\d{2})(?![A-Za-z0-9])/g) || []).map(x => x.slice(-3).toUpperCase()), nums = line.match(/\d{6,}/g) || [];
-      let l = rs.filter(x => ids.includes(x.r.id) || (x.r.gid && nums.includes(x.r.gid))), used = [], named = l.length > 0;
+      let l = rs.filter(x => ids.includes(x.r.id) || (x.r.gid && nums.includes(x.r.gid))), used = [], named = l.length > 0, miss = [];
       if (!l.length) {
-        const no = rs.filter(x => x.r.pno && nums.includes(x.r.pno));
-        if (no.length) { named = true; used = nums; const n = byName(no, line); l = byTag(pick(n.l.length ? n.l : no, f, own), line); used = used.concat(n.used); }
-        else { const n = byName(rs, line); if (n.l.length) { named = true; used = n.used; l = byTag(pick(n.l, f, own), line); } }
+        const no = rs.filter(x => x.r.pno && nums.includes(x.r.pno)), many = byList(no.length ? no : rs, who, f, own);
+        if (many) { named = true; l = many.l; used = nums.concat(many.used); miss = many.miss; }
+        else if (no.length) { named = true; used = nums; const n = byName(no, who); l = byTag(pick(n.l.length ? n.l : no, f, own), who); used = used.concat(n.used); }
+        else { const n = byName(rs, who); if (n.l.length) { named = true; used = n.used; l = byTag(pick(n.l, f, own), who); } else { const g = /여성|남성|아울렛/.test(who) && !(ctx && ctx.l) && byList(rs, who, f, own, 1); if (g) { named = true; l = g.l; used = g.used; } } }
       }
       const head = rest(line, used).length < 2;
       if (head) { ctx = { f: named || !ctx || own.media.length || own.product.length ? f : ctx.f, l: named ? l : null }; if (!named && (own.media.length || own.product.length)) ctx.f = own; prev = null; continue; }      // 제목 줄
@@ -967,10 +988,10 @@
         if (sub && prev) l = prev.l; else if (ctx && ctx.l) l = byTag(fit(ctx.l, f), line);
       }
       let man = map[line], all = l.map(x => x.r.id);
-      if (man) all = man === '-' ? [] : T.scope.some(r => r.id === man) ? [man] : all;
+      if (man) { const on = man.split(','); all = man === '-' ? [] : T.scope.some(r => on.includes(r.id)) ? T.scope.filter(r => on.includes(r.id)).map(r => r.id) : all; }      // 여러 행은 'N01,N02'
       // 그룹 이름 없이 매체 · 상품만 적힌 줄은 그 매체 전체에 대한 의견
       const wide = !all.length && !man && !named && (f.media.length || f.product.length) ? { media: f.media, product: f.product } : null;
-      out.push({ text: line.replace(/^[-•*·]\s*/, ''), key: line, ids: all, wide, man: !!man }); prev = { l };
+      out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide, man: !!man, miss: man ? [] : miss }); prev = { l };
     }
     return out;
   }

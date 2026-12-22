@@ -2029,8 +2029,10 @@ function adCmtCell(r, cm) {
 // 줄마다 어느 행에 붙었는지 보고 고치는 칸
 function adCmtList(T, cm) {
   if (!cm.length) return '';
-  const no = cm.filter(x => !x.ids.length && !x.wide && !x.man).length, opt = x => `<option value="">${x.man ? '자동으로 찾기' : x.ids.length ? '자동: ' + x.ids.join(', ') : x.wide ? '자동: 매체 전체' : '행 고르기'}</option><option value="-"${x.man && !x.ids.length ? ' selected' : ''}>붙이지 않음</option>${T.scope.map(r => `<option value="${r.id}"${x.man && x.ids[0] === r.id ? ' selected' : ''}>${r.id} ${esc(r.product)} · ${esc(r.name || r.grp)} · ${esc(r.src)}</option>`).join('')}`;
-  return `<details${no ? ' open' : ''}><summary>대행사 코멘트 ${cm.length}줄 중 ${cm.filter(x => x.ids.length).length}줄을 행에 붙임${no ? ` · <span class="neg">행을 못 찾은 ${no}줄</span>` : ''}</summary><ul class="card ad-al">${cm.map((x, i) => `<li>${esc(x.text)} <select data-ad-ag="${i}" aria-label="코멘트를 붙일 행" style="max-width:260px">${opt(x)}</select></li>`).join('')}</ul></details>`;
+  const no = cm.filter(x => !x.ids.length && !x.wide && !x.man).length, by = new Map(T.scope.map(r => [r.id, r])), nm = r => `${r.id} ${esc(r.product)} · ${esc(r.name || r.grp)} · ${esc(r.grp)}`;
+  // 한 줄을 여러 행에 붙일 수 있다: 붙은 행은 ×로 떼고, 목록에서 골라 더한다
+  const pick = (x, i) => `<div class="bar2" style="margin:4px 0 0">${x.ids.map(id => `<button class="btn" data-ad-agx="${i}" data-id="${id}" aria-label="${id} 떼기">${nm(by.get(id))} ×</button>`).join('')}${!x.ids.length ? `<span class="hint">${x.wide ? `${esc(x.wide.product.join(', ') || x.wide.media.join(', '))} 전체 의견으로 표 위에 표시` : x.man ? '붙이지 않음' : '행을 찾지 못함'}</span>` : ''}${x.miss.length ? `<span class="neg">시트에서 못 찾은 이름: ${esc(x.miss.join(', '))}</span>` : ''}<select data-ad-ag="${i}" aria-label="코멘트를 붙일 행 추가" style="max-width:200px"><option value="">+ 행 추가</option>${T.scope.filter(r => !x.ids.includes(r.id)).map(r => `<option value="${r.id}">${nm(r)} · ${esc(r.src)}</option>`).join('')}</select>${x.man ? `<button class="lnk" data-ad-agx="${i}" data-id="">자동으로 되돌리기</button>` : ''}</div>`;
+  return `<details${no || cm.some(x => x.miss.length) ? ' open' : ''}><summary>대행사 코멘트 ${cm.length}줄 중 ${cm.filter(x => x.ids.length).length}줄을 행에 붙임${no ? ` · <span class="neg">행을 못 찾은 ${no}줄</span>` : ''}</summary><ul class="card ad-al">${cm.map((x, i) => `<li>${esc(x.text)}${pick(x, i)}</li>`).join('')}</ul></details>`;
 }
 function adTable(T, st) {
   const hist = new Map(); for (const x of AJ.history(T, 200)) if (x.status === 'ok' && x.now && !hist.has(x.now) && T.apply - C.dnum(x.date) <= 7) hist.set(x.now, x);
@@ -2079,6 +2081,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || S.page !== 'adjust' || !R) return;
   const ds = t.dataset, st = { ...(adDay().st || {}) };
   if (ds.adSt) { const c = st[ds.adSt] || {}; st[ds.adSt] = { ...c, s: c.s === ds.v ? '' : ds.v }; if (ds.v === 'hold') delete st[ds.adSt].v; await adSet({ st }); render(true); return; }
+  if (ds.adAgx != null) { const x = adCmts(adT)[+ds.adAgx], m = { ...(adDay().agMap || {}) }; if (x) { if (ds.id) m[x.key] = x.ids.filter(id => id !== ds.id).join(',') || '-'; else delete m[x.key]; await adSet({ agMap: m }); render(true); } return; }
   if (ds.adMode) { AD.mode = { ...(AD.mode || {}), v: ds.adMode, ts: Date.now() }; await adSave(); render(true); return; }
   if (ds.adFit) {
     const v = AJ.rebalance(adT, adAns, st, ds.adFit);
@@ -2114,7 +2117,7 @@ document.addEventListener('change', async e => {
   else if (ds.adm) { const v = parseFloat(t.value.replace(/[,%원\s]/g, '')); AD.mode = { ...(AD.mode || {}), [ds.adm]: v > 0 ? v : null, ts: Date.now() }; await adSave(); adLater(); }
   else if (t.id === 'adOnly') { adOnly = t.checked; render(true); }
   else if (t.id === 'adAgency') { await adSet({ agency: t.value }); adLater(); }
-  else if (ds.adAg != null) { const x = adCmts(adT)[+ds.adAg], m = { ...(adDay().agMap || {}) }; if (x) { if (t.value) m[x.key] = t.value; else delete m[x.key]; await adSet({ agMap: m }); render(true); } }
+  else if (ds.adAg != null) { const x = adCmts(adT)[+ds.adAg], m = { ...(adDay().agMap || {}) }; if (x && t.value) { m[x.key] = [...x.ids, t.value].join(','); await adSet({ agMap: m }); render(true); } }
   else if (t.id === 'adCmt') { adCmtOnly = t.checked; render(true); }
   else if (t.id === 'adMemo') { await adSet({ [t.id === 'adMemo' ? 'memo' : 'agency']: t.value }); const x = $id('adPr'); if (x) x.value = adPrompt(); }
   else if (t.id === 'adPrin') { AD.principles = { text: t.value.trim() || AJ.PRINCIPLES, ts: Date.now() }; await adSave(); const x = $id('adPr'); if (x) x.value = adPrompt(); }

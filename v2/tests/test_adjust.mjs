@@ -351,3 +351,18 @@ test('조정안 행은 예산시트 순서 그대로 · 막은 이유마다 맞�
   const i = ck.errFit.indexOf(c.key); assert.ok(i >= 0); assert.match(ck.errors[i], /남은 총액보다/);
   const v = A.rebalance(T, null, st, c.key); for (const [id, n] of Object.entries(v)) st[id] = { s: 'ok', v: n }; assert.ok(!A.check(T, null, st).errFit.includes(c.key));
 });
+
+test('대행사 코멘트: 묶어 쓴 이름은 여러 행에 붙는다', () => {
+  const rows = [['네이버', '스마트채널', '봄잡화위크', 'ACC(ADID)'], ['네이버', '스마트채널', '봄잡화위크', 'ACC(관심사)'], ['네이버', '스마트채널', '골프연합전', '브랜드골프(ADID)'], ['네이버', '스마트채널', '가을여성페스타', '여성의류(ADID)_2'], ['네이버', '스마트채널', '봄ACC봉봉', '컨템(ADID)'],
+    ['네이버', '홈피드', '골프연합전', '브랜드골프(ADID)'], ['카카오', '비즈보드', '봄잡화위크', 'ACC(ADID)'], ['카카오', '비즈보드', '패밀리세일(여성)', '브랜드여성(ADID)'], ['카카오', '비즈보드', '패밀리세일(ACC)', '브랜드ACC(ADID)'], ['카카오', '비즈보드', '닥터세일', '닥터(ADID)']];
+  const T = { scope: rows.map(([media, product, sub, grp], i) => ({ id: 'R' + i, media, product, src: '거래액확대', sub, name: sub, grp, pno: String(900001 + i), gid: '' })) }, one = (t, m) => A.matchAgency(T, t, m).at(-1), ids = t => one(t).ids.join();
+  const s = 'ㄴ 스마트채널_ACC/골프/여성(ADID) - 단가 부담 및 결제 연결 약세. 인접 카테고리 브랜드 ADID 추가> 닥터 추가';
+  assert.equal(ids(s), 'R0,R2,R3'); assert.equal(ids('■ 카카오 비즈보드\n' + s), 'R0,R2,R3'); assert.deepEqual(one(s).miss, []);
+  assert.equal(ids('스마트채널 ACC, 골프 증액 제안'), 'R0,R1,R2'); assert.equal(ids('스마트채널_ACC(관심사)/골프(ADID): 유지'), 'R1,R2'); assert.equal(ids('비즈보드_ACC/스마트채널_골프 - 소재 교체'), 'R2,R6');
+  assert.equal(ids('비즈보드 패밀리세일 여성/ACC 증액'), 'R7,R8'); assert.equal(ids('스마트채널/홈피드 골프 증액'), 'R2,R5');
+  const k = one('스마트채널_골프/여성/키즈(ADID) - 증액'); assert.deepEqual([k.ids, k.miss], [['R2', 'R3'], ['키즈(ADID)']]);
+  assert.equal(ids('골프 효율 우수 - 닥터 추가'), 'R2,R5'); assert.equal(ids('비즈보드 - 닥터 감액'), 'R9');
+  assert.equal(ids('스마트채널_여성(ADID) - 닥터 추가'), 'R3'); assert.equal(ids('비즈보드 여성 그룹 감액'), 'R7'); assert.equal(ids('연휴 심사 일정 공유'), '');
+  // 제목으로 묶어 쓰면 아래 줄도 모두에 붙는다 · 직접 여러 행
+  assert.equal(ids('스마트채널_ACC/골프(ADID)\nㄴ 소재 교체 예정'), 'R0,R2'); assert.equal(one('소재 교체', { '소재 교체': 'R5,R2' }).ids.join(), 'R2,R5');
+});
