@@ -20,9 +20,10 @@
 3. **매일**: 그날 25·26년 파일을 `★make_backup.bat` 위에 끌어다 놓는다.
 4. **목표가 바뀔 때**: 목표 파일(보고서 엑셀 — `월TOTAL요약(누계)` · `통합_전체` 시트)을 **대시보드 화면에 바로** 끌어다 놓는다(서버가 읽어 목표 숫자만 돌려준다). `★make_targets.bat` 로 만든 백업을 넣어도 된다. 매일 백업에 지난 목표가 딸려 와도 새 목표를 덮지 않는다.
 5. **판매 리스트**(판매상품 화면): 매일 받는 전일자 판매 엑셀을 `★make_sales.bat` 위에 끌어다 놓는다(여러 파일 한꺼번에 가능). 과거 월별 누적 파일은 들어 있는 **폴더째** 놓는다(처음 한 번).
+   **일일보고서**(전체 비교 화면의 광고 전체): 일일보고서 xlsb 를 `★make_bench.bat` 위에 끌어다 놓는다.
 6. 열린 `backup` 폴더의 최신 `.json.gz` 를 대시보드 화면에 끌어다 놓는다(또는 **백업 파일 열기**) → 이 브라우저에 날짜 단위로 합쳐진다(같은 날짜는 교체, 24년 고정 구간은 24년 파일로만 바뀜, 목표 · 메모는 유지).
 
-- `★make_*.bat` 4개는 v2 폴더 밖으로 옮겨도 된다 — 옆에 있는 폴더(예: 내려받아 푼 `da-dashboard-main`) 안의 `v2` 를 찾아 실행한다. 이때 백업은 그 `v2\backup` 에 생긴다. 옆에 압축을 푼 폴더가 여러 개면 하나만 남길 것.
+- `★make_*.bat` 5개는 v2 폴더 밖으로 옮겨도 된다 — 옆에 있는 폴더(예: 내려받아 푼 `da-dashboard-main`) 안의 `v2` 를 찾아 실행한다. 이때 백업은 그 `v2\backup` 에 생긴다. 옆에 압축을 푼 폴더가 여러 개면 하나만 남길 것.
 - **업데이트**: `★update_dashboard.bat` 도 같은 곳(`da-dashboard-main` 옆)에 두고 더블클릭 → GitHub 에서 최신 main ZIP 을 받아 `da-dashboard-main` 을 바꾼다(`v2\backup` · `raw` · `data` · Secrets 파일은 유지, 새 `★make_*.bat` 은 옆으로 복사). 실제 작업은 `v2\update_dashboard.ps1`.
 - 대시보드 위쪽에 `24년 저장됨(~24.12.31)`이 보이면 24년은 다시 넣지 않아도 된다.
 - 직접 실행: `python build_data.py --y24 24년.csv --row 2526.xlsb --targets 목표.xlsx`
@@ -73,6 +74,20 @@
 - 누적 변환(`sales.py`): 최근 달부터 파일마다 읽고 20MB 넘는 파일은 합산 결과를 `data/cache` 에 남겨 중간에 멈춰도 이어서 한다. 한 달치(약 86만 행)에 `python-calamine` 이 있으면 40초 안팎 · 메모리 2.2GB, 없으면 5분 이상. 읽지 못한 파일은 건너뛰고 끝에 알려 준다.
 - DA 로데이터 대조: 26.12.18~20 의 순거래액 · 판매 거래액이 순결제거래액 · 총결제거래액과 날짜 × AF코드별로 1원 미만 차이로 일치.
 - 아직 안 한 것: 기획전별 실구매(광고비 · ROAS 연결), 소재 후보.
+
+### 전체 비교 (광고 전체 = 일일보고서, LF몰 전체 = 아직 가짜)
+
+DA 실적이 좋거나 나쁠 때 **광고 전체 · LF몰 전체도 같이 그런지** 보는 화면. 계산은 `bench.js`.
+
+- DA 선 = 위쪽 기간 · 비용출처 · 필터를 적용한 DA 로데이터. 비교선 = 비교 데이터(백업의 `bench` 항목, IndexedDB `bench`). 비교 데이터가 없거나 한쪽만 있으면 **없는 쪽을 가짜로 채우고 화면 맨 위에 밝힌다**(가짜 = 실제 DA 규모에 맞춰 만든 임의 값, 26년 9~10월에 몰 전체가 같이 빠지는 구간 포함).
+- 비교선 기본은 **DA 뺀 값끼리**: DA 외 광고 = 광고 전체 − 광고유형 DA · DA(페이먼츠), 광고 외 = 몰 전체 − 광고 전체. '전체 값 그대로'로 바꿀 수 있다. 거래액 기준 순결제 / 총결제.
+- 판정: 기준 기간 전년비(364일 전 같은 요일, DA 가 집행한 날짜만) — DA 와 비교선 차이가 ±3%p 안이면 같은 흐름, 모두 위면 DA만 좋음(전체 하락 속이면 '선방'), 모두 아래면 DA만 나쁨. 광고비 · ROAS 는 광고 선하고만 견준다.
+- 추이(전년비 / 지수 = 첫 기간 100) · DA 비중(광고 전체 중 · 몰 전체 중, 이번 vs 전년) · 요인 분해(거래액 = UV × CR × 객단가, 로그 비율 몫) · 기간별 표(DA 초과 = DA 전년비 − 비교선 전년비).
+- 비교 데이터 형식(날짜별 합계만): `{ v: 1, dates: [...], ad: { 광고유형: { cost, uv, join, tpay, npay, trev, nrev, fp, fpr } }, mall: { 같은 지표 } }`. 같은 날짜는 새 값으로 바뀌고, ad · mall 은 새 백업에 있는 쪽만 바뀐다.
+- **광고 전체 넣기**: 일일보고서 xlsb(광고 첫구매 대시보드에 넣는 파일)를 PC 에서 `★make_bench.bat` 에 끌어다 놓고(`python build_data.py --bench 일일보고서.xlsb`) backup 폴더의 `DA대시보드_광고전체_날짜.json.gz` 를 화면에 놓는다. `bench.py` 가 `로우` · `YY년_로우` 시트를 **모두** 읽어(지난 연도 시트가 있어야 전년비) 광고유형별 일자 합계만 담는다. 광고유형 규칙은 광고 첫구매 대시보드와 같고(SA+브랜드검색 · SA+사이트검색 · SA+쇼핑검색광고 · DA · DA 중 PAYCO · 토스 · 링크사 = DA(페이먼츠) · Message · PA), 7개 밖의 행은 빼고 금액을 로그에 남긴다. 같은 날짜는 뒤 파일 값.
+- **대조**: '넣을 데이터'에 최근 28일 일일보고서 DA · DA+페이먼츠와 DA 로데이터(비용출처 TOTAL)의 광고비 · 거래액을 나란히 보여 준다. 'DA 외 광고'에서 빼는 유형(`bench.js` `DA_TYPES`)은 로데이터와 맞는 쪽이어야 한다.
+- 광고 전체만 실제이고 몰이 가짜면, 가짜 몰은 날짜마다 실제 광고 전체보다 크게 맞춘다(광고 외가 음수가 되지 않게).
+- 아직 안 한 것: LF몰 전체 — 추출 형식이 정해지면 `bench.py` 에 읽기 추가(섹션의 `mall`).
 
 ### 캠페인 조정
 
@@ -140,12 +155,14 @@ Streamlit Cloud → New app → 이 저장소 · Branch `main` · **Main file pa
 | `budget_sheet.py` | 예산시트(구글 시트) 받아오기 — 주차 탭 고르기, 읽기만 |
 | `sales.js` | 판매상품 계산(범위 · 순위 · 비교 · 급상승 · 합치기) |
 | `sales.py` | 판매 리스트 읽기 · 합산 (`build_data.py --sales`) |
+| `bench.js` | 전체 비교 계산(DA 외 광고 · 광고 외 · 판정 · 요인 분해 · 가짜 데이터 · 합치기) |
+| `bench.py` | 일일보고서 로우 → 광고유형별 일자 합계 (`build_data.py --bench`) |
 | `media_mix.py` | 미디어믹스(구글 시트)에서 타겟팅 읽기 |
 | `build_data.py` | 원천 → 백업(.json.gz), 24년 고정, 이어 붙이기, `--targets 목표.xlsx` 로 목표 포함. 로컬 CLI 와 Streamlit 업로드가 같이 쓴다 |
 | `targets.py` | 목표 파일(보고서 엑셀) 읽기 — 기존 `load_targets_from_report` 와 같은 규칙 |
 | `app.py` · `streamlit_component/` | Streamlit 래퍼(화면 + Gemini 리뷰 메모 중계) |
 | `gemini_memo.py` | 서버 쪽 Gemini 호출(키는 Secrets 에만) |
-| `★make_backup.bat` · `★make_backup_24.bat` · `★make_targets.bat` · `★make_sales.bat` · `run_dashboard.bat` | PC 에서 백업 만들기 · 대시보드 띄우기 |
+| `★make_backup.bat` · `★make_backup_24.bat` · `★make_targets.bat` · `★make_sales.bat` · `★make_bench.bat` · `run_dashboard.bat` | PC 에서 백업 만들기 · 대시보드 띄우기 |
 | `tests/` | 가짜 원본 생성 · 기존 대시보드 대조 · 산식 단위 테스트 |
 
 ## 확인
@@ -153,7 +170,7 @@ Streamlit Cloud → New app → 이 저장소 · Branch `main` · **Main file pa
 ```bash
 cd v2
 python -m pytest -q tests          # 기존 dashboard.py 와 숫자 대조 · 24년 고정 · 이어 붙이기
-node --test tests/test_calc.mjs tests/test_adjust.mjs tests/test_sales.mjs   # 산식 · 캠페인 조정 단위 테스트
+node --test tests/test_calc.mjs tests/test_adjust.mjs tests/test_sales.mjs tests/test_bench.mjs   # 산식 · 캠페인 조정 단위 테스트
 python -c "from streamlit.testing.v1 import AppTest; at=AppTest.from_file('app.py'); at.run(); print(at.exception or 'OK')"
 ```
 
