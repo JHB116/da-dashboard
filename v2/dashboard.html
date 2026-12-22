@@ -264,6 +264,33 @@ details.memo summary .hint{font-weight:400;margin-left:6px}
 .grid.g2 thead th.gh-yoy2{background:#F3F0FF!important;color:#4B3A9E}
 .grid.g2 thead th.gh-tgt,.grid.g2 thead th.gh-tgtr{background:#FFF7E8!important;color:#8A5A00}
 .grid .bl{border-left:1px solid #CBD5E1!important}
+/* 실적 요약표 행 숨기기 — 왼쪽 이름을 누르거나 끌어 고른다 · 숨긴 자리는 얇은 줄 */
+#tblSum td[data-rk]{cursor:pointer;user-select:none;-webkit-user-select:none}
+#tblSum td[data-rk]:hover{color:var(--mint-d)}
+.grid tr.rsel td{background-color:var(--mint-t)!important}
+.grid tr.hid td{padding:0!important;height:9px;line-height:0;background:#F1F5F9!important}
+.grid tr.hid button{display:block;width:100%;height:9px;padding:0;border:0;background:none;cursor:pointer;position:relative}
+.grid tr.hid button::before{content:"";position:absolute;left:0;right:0;top:4px;border-top:1px dashed #94A3B8}
+.grid tr.hid button:hover::before,.grid tr.hid button:focus-visible::before{border-top:2px solid var(--mint)}
+#rowbar{position:fixed;z-index:41;display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:8px;background:#fff;border:1px solid var(--mint);box-shadow:0 4px 14px rgba(15,23,42,.18);font-size:12px}
+/* 보고용 보기 — 실적 요약표 + 광고비 · 거래액 · ROAS 그래프만 한 화면에 */
+main.rep{padding-bottom:8px}
+main.rep .sec-h{margin:10px 0 6px;flex-wrap:nowrap}
+main.rep .sec-h h2{font-size:16px;white-space:nowrap}
+main.rep .sec-h .desc{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main.rep .sec-h .tools{flex-wrap:nowrap;white-space:nowrap}
+main.rep section+section{margin-top:0}
+main.rep .tbl-wrap{max-height:none}
+main.rep #tblSum td{padding-top:1px;padding-bottom:1px;line-height:1.45}
+main.rep #tblSum td .sub{display:inline;margin-left:6px}
+main.rep .grid.g2 thead tr.h1 th{height:24px;padding-top:2px;padding-bottom:2px}
+main.rep .grid.g2 thead tr.h2 th{top:24px;padding-top:2px;padding-bottom:2px}
+main.rep .grid.g2 thead tr.h2 th{line-height:1.25;font-size:11px}
+main.rep #tblSum th,main.rep #tblSum td{padding-left:6px;padding-right:6px}
+main.rep #tblSum td{font-size:12.5px}
+main.rep .charts{grid-template-columns:repeat(3,minmax(0,1fr))}
+main.rep .cc{padding:8px 12px 4px}
+@media (max-width:760px){main.rep .sec-h{flex-wrap:wrap}main.rep .charts{grid-template-columns:1fr}}
 /* 상단바 — 광고 신규 실적 대시보드 모양, 포인트 색 = 애저 블루 (--mint* 변수 이름은 그대로 둠) */
 :root,:root[data-theme]{--mint:#1e88e5;--mint-d:#0d5aa7;--mint-l:#e8f2fc;--mint-t:#d3e6fa;--accent:#1e88e5;--sel:rgba(30,136,229,.16);--wash:#f1f7fe}
 header.top{background:rgba(255,255,255,.95);border-bottom:2px solid var(--mint)}
@@ -414,7 +441,7 @@ const CHART_KEYS = CHART_GROUPS.flatMap(([, ks]) => ks);
 const CORE = ['cost', 'nrev', 'roas', 'trev', 'troas', 'join', 'jcpa', 'fp', 'fcpa', 'nbr', 'ncpa'];
 const STORE_KEY = 'da-dashboard-v2';
 const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', range: { month: 13, week: 8, day: 7 }, bucket: 'TOTAL',
-  unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [],
+  unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: [], rep: false,
   drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' }, sv: 9 };
 let S = load();
 let P = null, R = null;
@@ -660,7 +687,7 @@ function numCell(m, v, extra = '', cls = '') {
   return `<td${cls ? ` class="${cls}"` : ''}${sv == null ? '' : ` data-v="${+sv.toFixed(6)}" data-m="${m.k}"`} data-csv="${sv == null ? '' : +sv.toFixed(4)}">${C.fmt(m, v, S.mode, WON())}${extra}</td>`;
 }
 function tableCSV(table, name) {
-  const rows = [...table.querySelectorAll('tr')].map(tr => [...(tr.classList.contains('h2') ? [{ dataset: { csv: '' } }] : []), ...tr.children].map(td => {
+  const rows = [...table.querySelectorAll('tr:not(.hid)')].map(tr => [...(tr.classList.contains('h2') ? [{ dataset: { csv: '' } }] : []), ...tr.children].map(td => {
     const t = (td.dataset.csv != null ? td.dataset.csv : td.innerText).replace(/\s*\n\s*/g, ' ').trim();
     return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   }).join(','));
@@ -1071,6 +1098,7 @@ function draftTrend(c, ys) {
 function sumTableKeys() { return ['신규고객확대', '인지도제고'].includes(S.bucket) ? ['cost', 'nrev', 'roas', 'join', 'jcpa', 'fp', 'fcpa', 'nbr'] : ['cost', 'nrev', 'roas']; }
 // 실적 요약표 — 기존 dashboard.py '실적요약'과 같은 모양(실적 · 전년비 · 전전년비 · 목표 · 목표비)
 //  월: 기준 연도와 전년 · 전전년의 모든 달(연도별 합계 줄) · 주 · 일: 범위(최근 N개, '전체' 가능) + 합계 줄
+const rowKey = p => `${S.grain}:${p.key}`;
 function summaryTableHTML(c) {
   const { s, ps, sh, at } = c;
   const keys = sumTableKeys(), ms = keys.map(k => C.METRIC[k]);
@@ -1080,7 +1108,7 @@ function summaryTableHTML(c) {
   const tms = ms.filter(m => TGT_KEY[m.k]);
   const groups = [['실적', null, ms], ...(c.custom ? [['비교비', 'cu', ms]] : []), ['전년비', 'yoy', ms], ...(hasY2 ? [['전전년비', 'yoy2', ms]] : []), ...(useT ? [['목표', 'tgt', tms], ['목표비', 'tgtr', tms]] : [])];
   const pctCell = (p, m, bl) => { const good = m.lowerBetter ? p < 0 : p > 0; return `<td${bl} data-csv="${p == null ? '' : p.toFixed(1)}"><span class="${p == null || Math.abs(p) < 0.05 ? '' : good ? 'pos' : 'neg'}">${C.signed(p)}</span></td>`; };
-  const row = (label, sub, cur, cmpIx, yr, tgt, cls = '') => {
+  const row = (label, sub, cur, cmpIx, yr, tgt, cls = '', rk = '') => {
     const sc = C.sumIdx(s, cur), sy = { yoy: C.sumIdx(s, cmpIx.yoy), yoy2: C.sumIdx(s, cmpIx.yoy2), cu: C.sumIdx(s, cmpIx.cu || []) };
     const cells = groups.map(([g, k, gm], gi) => gm.map((m, mi) => {
       const v = vy(m, sc, yr), bl = mi === 0 && gi > 0 ? ' class="bl"' : '';
@@ -1089,15 +1117,19 @@ function summaryTableHTML(c) {
       if (k === 'tgtr') { const tv = tgtVal(m, tgt, sc.days); return pctCell(tv ? C.pct(v, tv) : null, m, bl); }
       return pctCell(C.pct(v, vy(m, sy[k], k === 'cu' ? cuYear() : yr - (k === 'yoy' ? 1 : 2))), m, bl);
     }).join('')).join('');
-    return `<tr class="${cls}"><td data-csv="${esc(label)}">${esc(label)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</td>${cells}</tr>`;
+    return `<tr class="${cls}"><td data-csv="${esc(label)}"${rk ? ` data-rk="${esc(rk)}" title="누르거나 끌어서 행 숨기기"` : ''}>${esc(label)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</td>${cells}</tr>`;
   };
   const totCmp = (rs, x) => { const n = rs.map(p => C.curIdx(p, s).length).reduce((a, b) => a + b, 0); return { yoy: x.yoy.length >= n ? [...new Set(x.yoy)] : [], yoy2: x.yoy2.length >= n ? [...new Set(x.yoy2)] : [], cu: c.custom ? c.cmpIdx : [] }; };
   const cmpOf = (p, cur) => ({ yoy: fullCmp(p, S.grain, 'yoy', cur), yoy2: fullCmp(p, S.grain, 'yoy2', cur), cu: c.custom ? cuShift(cur) : [] });
   const tOf = p => (!useT ? null : c.custom ? C.rangeTarget(P.targets, S.bucket, C.iso(Math.max(p.start, at.start)), C.iso(Math.min(p.end, at.end)), lastDate()) : C.periodTarget(P.targets, S.bucket, S.grain, p, lastDate()));
-  let body = '', rows;
+  // 숨긴 행(S.hideRows = '단위:기간') — 이어진 것끼리 얇은 줄 하나로. 합계는 숨긴 행까지 포함한 그대로
+  const hidSet = new Set(S.hideRows || []), nCol = 1 + groups.reduce((a, g) => a + g[2].length, 0);
+  let body = '', rows, nHid = 0, run = [];
+  const flush = () => { if (!run.length) return; const l = run.map(p => p.label), tx = `숨긴 행 ${l.length}개 펼치기: ${l.length > 1 ? `${l[0]} ~ ${l[l.length - 1]}` : l[0]}`; body += `<tr class="hid"><td colspan="${nCol}"><button type="button" data-unhide="${esc(run.map(p => rowKey(p)).join('|'))}" title="${esc(tx)}" aria-label="${esc(tx)}"></button></td></tr>`; nHid += run.length; run = []; };
   const block = (rs, label, sub, yr) => {
     const cur = [], x = { yoy: [], yoy2: [] }, ts = [];
-    for (const p of rs) { const cc = C.curIdx(p, s), cx = cmpOf(p, cc), t = tOf(p); cur.push(...cc); x.yoy.push(...cx.yoy); x.yoy2.push(...cx.yoy2); ts.push(t); body += row(p.label, p.partial ? (p.clipped ? '일부 기간' : `진행 중${S.grain === 'month' ? ` ${cc.length}일` : ''}`) : '', cc, cx, p.y, t, p.key === at.key ? 'cur' : ''); }
+    for (const p of rs) { const cc = C.curIdx(p, s), cx = cmpOf(p, cc), t = tOf(p); cur.push(...cc); x.yoy.push(...cx.yoy); x.yoy2.push(...cx.yoy2); ts.push(t); if (hidSet.has(rowKey(p))) { run.push(p); continue; } flush(); body += row(p.label, p.partial ? (p.clipped ? '일부 기간' : `진행 중${S.grain === 'month' ? ` ${cc.length}일` : ''}`) : '', cc, cx, p.y, t, p.key === at.key ? 'cur' : '', rowKey(p)); }
+    flush();
     body += row(label, sub, cur, totCmp(rs, x), yr, C.sumTargets(ts), 'tot');
   };
   if (S.grain === 'month' && !c.custom) {
@@ -1111,7 +1143,7 @@ function summaryTableHTML(c) {
   const scope = c.custom ? `직접 지정 기간 안의 ${rows.length}개 ${S.grain === 'month' ? '월' : S.grain === 'week' ? '주' : '일'}` : S.grain === 'month' ? (S.prevY ? `${String(at.y - 2).slice(2)}·${String(at.y - 1).slice(2)}·${String(at.y).slice(2)}년 전체 월` : `${String(at.y).slice(2)}년 전체 월`) : `${rows.length}개 ${S.grain === 'week' ? '주' : '일'} (위 '범위'에서 최근 N개 · 전체 선택)`;
   const tNote = useT ? ` · 목표 = ${esc(P.targets.file || '목표 파일')} ${c.custom ? '(직접 지정 기간은 주차 목표를 날짜별로 나눠 합산)' : '(진행 중인 달은 주차 목표 MTD, 진행 중인 주는 경과일/7)'}` : (P.targets && S.grain !== 'day' ? ` · <b class="neg">목표 · 목표비 숨김 — ${filterCount() ? `필터(${esc(filterSummary(true))})가 걸려 있음` : `비용출처 ${esc(bucketName())}`}</b>(목표는 DA 전체 기준이라 TOTAL 묶음 · 필터 없음에서만 표시)` : !P.targets ? ' · 목표 파일을 올리면 목표 · 목표비 표시' : '');
   return `<section><div class="sec-h"><h2>실적 요약표 · ${GRAIN_N[S.grain]}</h2><span class="desc">${scope} · ${S.mode === 'avg' ? '일평균' : '누계'}${c.custom ? ` · 비교비 = 비교 기간 ${esc(S.cu.c0)} ~ ${esc(S.cu.c1)}(행마다 같은 만큼 당긴 날짜, 합계는 비교 기간 전체)` : ''} · 전년비${hasY2 ? ' · 전전년비' : ''} = 같은 요일 기간 · 비용출처 ${esc(bucketName())}${tNote}</span>
-    <div class="tools">${prevTg}<button class="btn" data-csv-for="tblSum" data-name="DA_실적요약_${S.grain}_${esc(at.key)}">CSV</button></div></div>
+    <div class="tools">${nHid ? `<span class="hint">숨긴 행 ${nHid}개 (합계에는 포함)</span><button type="button" class="lnk" data-unhide="all">모두 펼치기</button>` : ''}${prevTg}<button type="button" class="btn${S.rep ? ' pri' : ''}" id="btnRep" aria-pressed="${!!S.rep}" title="${S.rep ? '카드 · 리뷰 메모 · 나머지 그래프까지 다시 보기' : '실적 요약표와 광고비 · 거래액 · ROAS 그래프만 한 화면에 보기'}">${S.rep ? '원래 화면으로' : '보고용 보기'}</button><button class="btn" data-csv-for="tblSum" data-name="DA_실적요약_${S.grain}_${esc(at.key)}">CSV</button></div></div>
     <div class="card tbl-wrap"><table class="grid g2" id="tblSum"><thead>${head}</thead><tbody>${body}</tbody></table></div></section>`;
 }
 // 기간별 상세 실적 — 행 = 기간(최근이 아래), 열 = 지표, 칸 아래 = 비교 증감
@@ -1238,7 +1270,17 @@ function drawBpu(c) {
   drawGroupCharts(c, { id: 'bpSec', title: 'BPU별 추이', stateKey: 'bpK', desc: `비용출처 ${bucketName()}`, items,
     note: 'BPU = 원천 부서명 그대로 · 조건에 맞는 데이터가 있는 BPU만 표시 · 위쪽 필터 · 비용출처 적용' });
 }
+// 보고용 보기 — 실적 요약표 + 광고비 · 거래액 · ROAS 그래프. 그래프 높이는 남은 화면에 맞춘다(150 ~ 300)
+const REP_KEYS = ['cost', 'nrev', 'roas'];
+function renderReport(main) {
+  const c = ctx(), ys = yearSeries(c.s, c.ps, c.sh, c.at);
+  main.innerHTML = summaryTableHTML(c) + `<section><div class="sec-h"><h2>지표별 추이</h2><span class="desc">${GRAIN_N[S.grain]} · ${S.mode === 'avg' ? '일평균' : '누계'}</span>${yearBtns(c)}</div>
+    <div class="charts">${REP_KEYS.map(k => `<div class="card cc"><div class="cc-t">${C.METRIC[k].n}<span class="hint">${C.unit(C.METRIC[k], S.mode)}</span></div><div class="cc-b" id="ch-${k}"></div></div>`).join('')}</div></section>`;
+  const top = $id('ch-cost').getBoundingClientRect().top + window.scrollY;
+  drawYearCharts(ys, REP_KEYS, 'ch-', Math.round(Math.max(150, Math.min(300, innerHeight - top - 44))));   // 44 = 범례 · 카드 아래 여백
+}
 function renderSummary(main) {
+  if (S.rep) return renderReport(main);
   const c = ctx(), { s, ps, sh, at } = c;
   const filt = filterSummary(), hasY2 = hasYoy2();
   const atCur = C.curIdx(at, s), sAt = C.sumIdx(s, atCur);
@@ -1274,7 +1316,7 @@ function renderSummary(main) {
   drawBuckets(c);
   drawBpu(c);
 }
-function drawYearCharts(ys, keys, prefix) {
+function drawYearCharts(ys, keys, prefix, h) {
   for (const k of keys) {
     const m = C.METRIC[k], el = $id(prefix + k);
     if (!el) continue;
@@ -1283,7 +1325,7 @@ function drawYearCharts(ys, keys, prefix) {
     const lines = ys.lines.filter(l => l.sums.some(Boolean) && !(l.k > 0 && empty(l)))
       .map(l => ({ k: l.k, name: l.name, tips: l.tips, values: l.sums.map(t => t ? val(m, t) : null) }));
     const gone = ys.lines.filter(l => l.k > 0 && l.sums.some(Boolean) && empty(l)).map(l => l.name);
-    yearChart(el, { metric: m, labels: ys.labels, head: ys.head, lines, showText: ys.labels.length <= 16,
+    yearChart(el, { h, metric: m, labels: ys.labels, head: ys.head, lines, showText: ys.labels.length <= 16,
       note: gone.length ? `${gone.join('·')} 데이터 없음` : '', label: m.n + ' 추이' });
   }
 }
@@ -1594,7 +1636,7 @@ function selCells() {
   if (!SEL.table || !SEL.a) return [];
   const r0 = Math.min(SEL.a.r, SEL.f.r), r1 = Math.max(SEL.a.r, SEL.f.r), c0 = Math.min(SEL.a.c, SEL.f.c), c1 = Math.max(SEL.a.c, SEL.f.c);
   const rows = [...SEL.table.tBodies[0].rows].slice(r0, r1 + 1);
-  return rows.map(tr => [...tr.children].slice(c0, c1 + 1));
+  return rows.filter(tr => !tr.classList.contains('hid')).map(tr => [...tr.children].slice(c0, c1 + 1));
 }
 function paintSel() {
   document.querySelectorAll('td.selc').forEach(td => td.classList.remove('selc'));
@@ -1642,6 +1684,42 @@ document.addEventListener('mouseover', e => {
   if (pos.r !== SEL.f.r || pos.c !== SEL.f.c) { SEL.f = pos; paintSel(); }
 });
 document.addEventListener('mouseup', () => { SEL.drag = false; });
+
+// ════════════════════════════════════════════════════════════════════
+// 실적 요약표 행 숨기기 — 왼쪽 이름을 누르거나 끌어 고르면(Shift+클릭 = 이어서) '숨기기' 버튼이 뜬다
+// ════════════════════════════════════════════════════════════════════
+const RS = { a: null, f: null, drag: false };            // 고른 첫 · 끝 행의 data-rk
+const rkRows = () => [...document.querySelectorAll('#tblSum td[data-rk]')];
+function rkSel() { const l = rkRows(), i = l.findIndex(x => x.dataset.rk === RS.a), j = l.findIndex(x => x.dataset.rk === RS.f); return i < 0 || j < 0 ? [] : l.slice(Math.min(i, j), Math.max(i, j) + 1); }
+function paintRows() {
+  document.querySelectorAll('tr.rsel').forEach(x => x.classList.remove('rsel'));
+  let bar = $id('rowbar');
+  const l = RS.a ? rkSel() : [];
+  l.forEach(td => td.parentElement.classList.add('rsel'));
+  if (!l.length || RS.drag) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'rowbar'; document.body.append(bar); }
+  bar.innerHTML = `<button type="button" class="btn pri" id="rowHide">${l.length}개 행 숨기기</button><button type="button" class="btn" id="rowCancel">취소</button>`;
+  const b = l.find(x => x.dataset.rk === RS.f).getBoundingClientRect();
+  bar.style.left = Math.max(8, Math.min(innerWidth - bar.offsetWidth - 8, b.right + 8)) + 'px';
+  bar.style.top = Math.max(8, Math.min(innerHeight - bar.offsetHeight - 8, b.top + b.height / 2 - bar.offsetHeight / 2)) + 'px';
+}
+function clearRows() { if (!RS.a) return; RS.a = RS.f = null; RS.drag = false; paintRows(); }
+document.addEventListener('mousedown', e => {
+  if (e.button !== 0 || !e.target.closest) return;
+  const td = e.target.closest('#tblSum td[data-rk]');
+  if (!td) { if (!e.target.closest('#rowbar')) clearRows(); return; }
+  e.preventDefault();
+  if (!(e.shiftKey && RS.a)) RS.a = td.dataset.rk;
+  RS.f = td.dataset.rk; RS.drag = true; paintRows();
+});
+document.addEventListener('mouseover', e => {
+  if (!RS.drag) return;
+  const tr = e.target.closest && e.target.closest('#tblSum tbody tr'), td = tr && tr.querySelector('td[data-rk]');
+  if (td && td.dataset.rk !== RS.f) { RS.f = td.dataset.rk; paintRows(); }
+});
+document.addEventListener('mouseup', () => { if (RS.drag) { RS.drag = false; paintRows(); } });
+document.addEventListener('scroll', () => { if (!RS.drag) clearRows(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') clearRows(); });
 
 // ════════════════════════════════════════════════════════════════════
 // 필터 칩 드래그 선택 — 칩 위를 누른 채 끌면 지나간 범위(화면 순서)를 한 번에 고르거나 뺀다
@@ -1925,6 +2003,7 @@ function render(keepScroll) {
   syncBar();
   save();
   SEL.table = SEL.a = SEL.f = null; $id('selbar').hidden = true;
+  clearRows(); $id('main').classList.toggle('rep', S.page === 'summary' && !!S.rep);
   const y = window.scrollY, main = $id('main');
   try {
     PAGES[S.page](main);
@@ -1955,6 +2034,10 @@ document.addEventListener('click', e => {
   if (ds.memoSave) { memoSave(ds.memoSave, $id('memoTa').value); return; }
   if (ds.memoReset) { const k = ds.memoReset, cur = (P.memos || {})[k], g = gem(); if (!cur || cur.src === 'ai' || confirm('저장된 메모를 지우고 초안을 다시 쓸까요? (직접 고친 내용은 사라집니다)')) { delete aiFail[k]; memoSave(k, null).then(() => { if (g && g.ready) { memoAsk(k); if (!memoEdit) render(true); } }); } return; }
   if (t.id === 'cuYoy') { const sh = d => C.iso(C.dnum(d) - 364); S.cu = { ...S.cu, c0: sh(S.cu.r0), c1: sh(S.cu.r1), auto: true }; render(true); return; }
+  if (t.id === 'rowHide') { S.hideRows = [...new Set([...(S.hideRows || []), ...rkSel().map(x => x.dataset.rk)])]; render(true); return; }
+  if (t.id === 'rowCancel') { clearRows(); return; }
+  if (ds.unhide) { const o = new Set(ds.unhide.split('|')); S.hideRows = (S.hideRows || []).filter(k => (ds.unhide === 'all' ? !k.startsWith(S.grain + ':') : !o.has(k))); render(true); return; }
+  if (t.id === 'btnRep') { S.rep = !S.rep; render(true); if (S.rep) window.scrollTo(0, 0); else $id('tblSum').closest('section').scrollIntoView({ block: 'center' }); return; }
   if (ds.yoff != null) { const k = +ds.yoff, o = new Set(S.yrOff || []); o.has(k) ? o.delete(k) : o.add(k); S.yrOff = [...o]; render(true); return; }
   if (ds.gk) { S[ds.gk] = ds.gv; save(); const c = ctx(); ({ bkK: drawBuckets, bpK: drawBpu }[ds.gk] || drawMedia)(c); return; }
   if (ds.grp != null) { const o = new Set(S.grpOpen || []); o.has(ds.grp) ? o.delete(ds.grp) : o.add(ds.grp); S.grpOpen = [...o]; render(true); return; }
@@ -2038,7 +2121,8 @@ const dragOn = on => { document.body.classList.toggle('dragging', on); const b =
 ['dragleave', 'drop'].forEach(n => document.addEventListener(n, e => { if (n === 'dragleave' && e.relatedTarget) return; dragOn(false); }));
 document.addEventListener('drop', e => { const fs = e.dataTransfer?.files; if (fs && fs.length) { e.preventDefault(); openFiles(fs); } });
 let rzT = null, lastW = innerWidth;
-addEventListener('resize', () => { if (Math.abs(innerWidth - lastW) < 40) return; lastW = innerWidth; clearTimeout(rzT); rzT = setTimeout(() => render(true), 250); });
+let lastH = innerHeight;
+addEventListener('resize', () => { if (Math.abs(innerWidth - lastW) < 40 && !(S.rep && S.page === 'summary' && Math.abs(innerHeight - lastH) >= 20)) return; lastW = innerWidth; lastH = innerHeight; clearTimeout(rzT); rzT = setTimeout(() => render(true), 250); });
 
 async function preload() {
   // Streamlit 에서 방금 올린 원천으로 만든 백업 — app.py 가 window.DA_PRELOAD(base64 gzip) 로 넣어 준다
