@@ -363,6 +363,22 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
 .sa .nm{max-width:none;white-space:normal}
 .sa .grid .rk{display:inline-block;min-width:26px;color:var(--muted);font-weight:600}
 .sa .grid tr.det td{white-space:normal;text-align:left;background:#F8FAFC!important;padding:10px 14px}
+.sa-g{margin-top:10px;padding:12px 14px}
+.sa-g .gh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;font-size:12.5px;color:var(--muted)}
+.sa-g .gh b{color:var(--ink)}
+.sa-g .gh .nm,.sa .lnk{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.sa-g .gh .nm{font-size:15px;font-weight:700;color:var(--ink)}
+.sa-g .gh .nm:hover,.sa .lnk:hover{text-decoration:underline}
+.sa-gl{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px 26px;margin-top:8px}
+.sa-gl.one{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.sa-gl h4{display:flex;justify-content:space-between;gap:8px;margin:0;padding-bottom:4px;border-bottom:1px solid #CBD5E1;font-size:12.5px;font-weight:600;color:var(--ink-2)}
+.sa-gl h4 span{font-weight:400;color:var(--muted)}
+.sa-gl .r{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:0 6px;padding:5px 0;border-bottom:1px solid var(--grid);font-size:12.5px;line-height:1.35}
+.sa-gl .r>i{font-style:normal;font-weight:600;color:var(--muted)}
+.sa-gl .r .n{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sa-gl .r .v{text-align:right;white-space:nowrap}
+.sa-gl .r .sub{display:block;font-size:11.5px;color:var(--muted)}
+.sa .grid td .lnk{text-align:right}
 .sa-d{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;max-width:1100px}
 @media (max-width:760px){.sa-d{grid-template-columns:minmax(0,1fr)}.sa .grid td.sn{min-width:200px;max-width:240px}}
 .sa-d h4{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--ink-2)}
@@ -461,7 +477,7 @@ const STORE_KEY = 'da-dashboard-v2';
 const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', range: { month: 13, week: 8, day: 7 }, bucket: 'TOTAL',
   unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
   drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' },
-  sales: { span: '7', r0: '', r1: '', cmp: 'prev', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, unit: 'm', q: '', ym: '' }, sv: 9 };
+  sales: { span: '7', r0: '', r1: '', cmp: 'prev', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, unit: 'm', q: '', ym: '', c2: '', div: 'c1', div2: 'st', dn: 5, dall: false }, sv: 9 };
 let S = load();
 let P = null, R = null;
 const cache = {};
@@ -2238,6 +2254,52 @@ function saDetail(X, ix, o, r) {
   return `<div class="sa-d"><div><h4>${o.by === 'prod' ? '컬러 · 상품코드별' : '많이 팔린 상품'}</h4>${list(d.prods, x => `${esc(x.name)} <span class="hint">${esc(x.code)}</span>`)}</div>
     <div><h4>유입 경로별 (AF코드)</h4>${X.sec.days ? '<div class="hint">몰 전체 월별은 상품 합계만 저장합니다. 유입 경로는 DA 범위나 최근 92일(일별)에서 볼 수 있습니다.</div>' : list(d.afs, x => `${x.md ? `<b>DA</b> ` : ''}${esc(x.name)} <span class="hint">${esc(x.code)}</span>`)}</div></div>`;
 }
+const saPick = (k, list, v, label) => saSeg(k, list, label).replace(/aria-pressed="true"/g, 'aria-pressed="false"').replace(`data-sv="${v}" aria-pressed="false"`, `data-sv="${v}" aria-pressed="true"`);      // 저장된 값 대신 실제로 쓰는 기준을 눌린 것으로
+const saNone = (dim, k, tot) => (k && !k.endsWith(SL.SEP) ? k : k + (dim === 'st' ? '(구분 없음)' : tot && dim === 'c2' ? '(상위 상품 밖)' : '(분류 없음)'));
+// 나눠 보기 — 묶음별 표(첫째 × 둘째) + 묶음마다 잘 팔린 상품
+function saSplit(X, RG, CP, o, sort, tot, cl) {
+  const A = S.sales, dims = SL.dims(o, A.div, A.div2), [k1, k2 = ''] = dims, u = saWon() ? '원' : '만원';
+  const G = SL.split(X, RG.ix, o, dims), GP = CP.ok ? SL.split(X, CP.ix, o, dims) : null;
+  const d1 = k1, d2 = k2, nm1 = SL.DIVS[k1], nm2 = k2 && SL.DIVS[k2];
+  const ks = SL.divOrder(d1, new Map([...G].map(([k, g]) => [k, g.all]))), LIM = 10, show = A.dall ? ks : ks.slice(0, LIM);
+  const allT = [...G.values()].map(g => SL.total(g.all)), sum = allT.reduce((s, t) => s + t.g, 0);
+  // 둘째 기준의 열 — 전체에서 큰 순서로 최대 8개, 나머지는 '그 밖'
+  const S2 = new Map(); if (d2) for (const g of G.values()) for (const [k, m] of g.sub) { const t = SL.total(m); const x = S2.get(k) || 0; S2.set(k, x + t.g); }
+  const fix = d2 === 'st' ? SL.divOrder(d2, new Map([...S2.keys()].map(k => [k, new Map()]))) : null;
+  const cols = d2 ? (fix || [...S2].sort((a, b) => (!a[0] - !b[0]) || b[1] - a[1]).map(x => x[0])) : [], c8 = cols.slice(0, 8), more = cols.length > c8.length;
+  const go = (a, b) => `data-sago="${esc(JSON.stringify([[k1, a], ...(b === undefined ? [] : [[k2, b]])]))}"`, can = k => !!k && !k.endsWith(SL.SEP);
+  const link = (txt, a, b) => (can(a) && (b === undefined || can(b)) ? `<button class="lnk" type="button" ${go(a, b)}>${txt}</button>` : txt);
+  let h = `<section id="saDiv"><div class="sec-h"><h2>나눠 보기</h2><span class="desc">${esc(nm1)}${d2 ? ` 안에서 ${esc(nm2)}` : ''}별로 잘 팔린 상품 · ${saSpan(RG)} · ${esc(SL.SORTS[sort])} 순</span><span class="tools"><button class="btn" data-sacsv="1">상품 CSV</button> <button class="btn" data-csv-for="saDivTbl" data-name="판매상품_나눠보기_${C.iso(RG.a)}_${C.iso(RG.b)}">표 CSV</button></span></div>
+    <div class="card pad"><div class="bar2"><span class="field">나누는 기준</span>${saPick('div', Object.entries(SL.DIVS).filter(([k]) => k === 'st' || !o.c2 && !(o.cat && k === 'c1')), k1, '나누는 기준')}${o.c2 ? '' : `<span class="field">그 안에서 다시</span>${saPick('div2', [['', '안 나눔'], ...Object.entries(SL.DIVS).filter(([k]) => (k === 'st') !== (k1 === 'st') && !(o.cat && k === 'c1'))], k2, '다시 나누는 기준')}`}${saSel('dn', [[3, '3개'], [5, '5개'], [10, '10개'], [20, '20개']], '묶음마다')}</div></div>`;
+  if (!ks.length) return h + '<p class="hint">조건에 맞는 판매가 없습니다.</p></section>';
+  const row = k => {
+    const g = G.get(k), t = SL.total(g.all), pg = GP && (GP.get(k) ? SL.total(GP.get(k).all).g : 0), cell = m => (m ? SL.total(m).g : null);
+    const rest = more ? cols.slice(8).reduce((s, c) => s + (cell(g.sub.get(c)) || 0), 0) : 0, nm = saNone(k1, k, tot);
+    return `<tr><td data-csv="${esc(nm)}">${link(esc(nm), k)}</td>${saCell('g', t.g, 'bl')}${saCell('r', sum > 0 ? t.g / sum : null)}${saCell('g', GP ? t.g - pg : null)}${saCell('r', t.rr)}${saCell('q', t.q)}${saCell('r', t.dc)}${c8.map((c, j) => { const v = cell(g.sub.get(c)), td = saCell('g', v, j ? '' : 'bl'); return v == null ? td : td.replace(/>([^<]*)<\/td>$/, (_, x) => `>${link(x, k, c)}</td>`); }).join('')}${more ? saCell('g', rest) : ''}</tr>`;
+  };
+  h += `<div class="card tbl-wrap" style="margin-top:10px"><table class="grid" id="saDivTbl"><thead><tr><th><b>${esc(nm1)}</b></th><th><b>순거래액</b>${u}</th><th><b>비중</b></th><th><b>비교 증감</b>${u}</th><th><b>반품률</b></th><th><b>순수량</b>개</th><th><b>할인율</b></th>${c8.map(c => `<th><b>${esc(saNone(k2, c, tot))}</b>${u}</th>`).join('')}${more ? `<th><b>그 밖</b>${u}</th>` : ''}</tr></thead><tbody>${show.map(row).join('')}</tbody></table></div>
+    ${ks.length > LIM ? `<p style="margin:8px 0 0"><button class="btn" type="button" data-sadall="1">${A.dall ? `큰 묶음 ${LIM}개만 보기` : `나머지 ${ks.length - LIM}개 묶음도 보기`}</button></p>` : ''}
+    <p class="hint" style="margin:6px 2px 0">이름이나 금액을 누르면 그 조건만 골라 봅니다. 대카테고리를 누르면 중카테고리로 들어갑니다.</p>`;
+  const list = (m, pm) => {
+    const R = SL.rank(m, GP ? pm || new Map() : null, sort, tot), L = R.slice(0, +A.dn);
+    return L.length ? L.map(r => { const i = SL.info(X, r); return `<div class="r"><i>${r.rank}</i><div><span class="n" title="${esc(i.name)}">${esc(i.name)}</span><span class="sub">${esc(i.b)} · ${esc(r.k)}</span></div><div class="v">${saMoney(r.g)}${u}<span class="sub">${C.fmtNum(r.q)}개${r.rr ? ` · 반품 ${C.fmtNum(r.rr * 100)}%` : ''}</span></div></div>`; }).join('') : '<p class="hint">해당 상품 없음</p>';
+  };
+  h += show.map(k => {
+    const g = G.get(k), t = SL.total(g.all), gp = GP && GP.get(k), p = GP ? C.pct(t.g, gp ? SL.total(gp.all).g : 0) : null, nm = saNone(k1, k, tot);
+    const subs = d2 ? (fix || SL.divOrder(d2, g.sub)).filter(c => g.sub.has(c)).slice(0, 6) : [];
+    return `<div class="card sa-g"><div class="gh">${can(k) ? `<button class="nm" type="button" ${go(k)}>${esc(nm)}</button>` : `<b class="nm">${esc(nm)}</b>`}<span>순거래액 <b>${saMoney(t.g)}${u}</b></span><span>비중 <b>${sum > 0 ? C.fmtNum(t.g / sum * 100, 1) : '–'}%</b></span>${p == null ? '' : `<span>${cl} <span class="bd ${p > 0.05 ? 'pos' : p < -0.05 ? 'neg' : 'zero'}">${C.signed(p)}</span></span>`}<span>${C.fmtNum(t.q)}개</span></div>
+      ${d2 ? `<div class="sa-gl">${subs.map(c => { const m = g.sub.get(c), x = SL.total(m); return `<div><h4>${link(esc(saNone(k2, c, tot)), k, c)}<span>${saMoney(x.g)}${u} · ${t.g > 0 ? C.fmtNum(x.g / t.g * 100) : '–'}%</span></h4>${list(m, gp && gp.sub.get(c))}</div>`; }).join('')}</div>${g.sub.size > subs.length ? `<p class="hint" style="margin:6px 0 0">${esc(nm2)} ${g.sub.size}개 중 ${subs.length}개를 보여 줍니다. 이름을 누르면 모두 볼 수 있습니다.</p>` : ''}` : `<div class="sa-gl one"><div>${list(g.all, gp && gp.all)}</div></div>`}</div>`;
+  }).join('');
+  // 상품 CSV — 화면에 접힌 묶음까지 모두, 묶음마다 100개
+  saCsv = () => {
+    const out = [[nm1, ...(d2 ? [nm2] : []), '순위', '상품명', '상품코드', '브랜드', '카테고리', '구분', '순거래액(원)', '판매 거래액(원)', '반품·취소(원)', '순수량', '할인율']];
+    const put = (hd, m) => SL.rank(m, null, sort, tot).slice(0, 100).forEach(r => { const i = SL.info(X, r); out.push([...hd, r.rank, i.name, r.k, i.b, i.c1, i.st, Math.round(r.g), Math.round(r.sg), Math.round(r.rg), r.q, r.dc == null ? '' : r.dc.toFixed(3)]); });
+    for (const k of ks) { const g = G.get(k), a = saNone(k1, k, tot); if (d2) for (const c of SL.divOrder(d2, g.sub)) put([a, saNone(k2, c, tot)], g.sub.get(c)); else put([a], g.all); }
+    return { rows: out, name: `판매상품_나눠보기_상품_${C.iso(RG.a)}_${C.iso(RG.b)}` };
+  };
+  return h + '</section>';
+}
+let saCsv = null;
 function saRankSub(r, pv) {
   if (!pv || r.pr === undefined) return '';
   if (!r.pr) return `<span class="sub">${SV && SV.sec.days ? '–' : '신규'}</span>`;
@@ -2255,7 +2317,8 @@ function renderSales(main) {
   const hx = k => HX[k] || (HX[k] = SL.prepare(SH[k])), X = SV = daAll ? hx('da') : isMon ? hx('mon') : SX || (SX = SL.prepare(SD)), tot = !!X.sec.days;
   const yms = SH ? SL.months(hx('da').first < hx('mon').first ? hx('da') : hx('mon')).reverse() : [], ym = yms.includes(A.ym) ? A.ym : yms[0];
   if (A.cat && !X.cats.includes(A.cat)) A.cat = '';
-  const o = { scope: A.scope, by: A.by, merge: tot || A.merge, st: A.st, cat: A.cat };
+  const c2s = A.cat ? [...new Set(X.sec.prod.c2.filter((c, i) => c && X.sec.prod.c1[i] === A.cat))].sort() : []; if (!c2s.includes(A.c2)) A.c2 = '';
+  const o = { scope: A.scope, by: A.by, merge: tot || A.merge, st: A.st, cat: A.cat, c2: A.c2 };
   const cmp = isMon ? (A.cmp === 'yoy' ? 'yoy' : 'prev') : A.cmp === 'yoy' && !daAll ? 'prev' : A.cmp;
   const RG = isMon ? SL.month(X, ym) : SL.range(X, A.span, A.r0, A.r1), CP = isMon ? SL.compareMonth(X, ym, cmp) : SL.compare(X, RG, cmp);
   const cur = SL.aggregate(X, RG.ix, o), prv = CP.ok ? SL.aggregate(X, CP.ix, o) : null;
@@ -2279,9 +2342,11 @@ function renderSales(main) {
       ${A.span === 'cu' ? `<span class="field"><input type="date" data-sadt="r0" value="${C.iso(RG.a)}" min="${d0}" max="${d1}" aria-label="시작일"> ~ <input type="date" data-sadt="r1" value="${C.iso(RG.b)}" min="${d0}" max="${d1}" aria-label="종료일"></span>` : ''}
       ${saSeg('scope', SL.SCOPES, '범위')}${saSeg('by', Object.entries(SA_BY), '묶는 기준')}${saSeg('unit', [['m', '만원'], ['won', '원']], '금액 단위')}</div>
     <div class="bar2">${saSel('cmp', isMon ? [['prev', '전월'], ['yoy', '전년 같은 달']] : [['prev', RG.len === 1 ? '전일' : '직전 같은 기간'], ['week', RG.len <= 7 ? '전주 같은 요일' : '같은 요일로 앞 기간'], ...(daAll ? [['yoy', '전년 같은 요일']] : [])], '비교')}${saSel('sort', Object.entries(SL.SORTS), '정렬')}
-      ${saSel('cat', [['', '전체'], ...X.cats.map(c => [c, c])], '카테고리')}${saSel('st', [['', '전체'], ['정상', '정상'], ['이월', '이월'], ['입점', '입점']], '상품 구분')}${saSel('top', [[50, '50개'], [100, '100개'], [300, '300개'], [1000, '1,000개']], '표시')}
+      ${saSel('cat', [['', '전체'], ...X.cats.map(c => [c, c])], '카테고리')}${A.cat ? saSel('c2', [['', '전체'], ...c2s.map(c => [c, c])], '중카테고리') : ''}${saSel('st', [['', '전체'], ['정상', '정상'], ['이월', '이월'], ['입점', '입점']], '상품 구분')}${saSel('top', [[50, '50개'], [100, '100개'], [300, '300개'], [1000, '1,000개']], '표시')}
       ${A.by === 'prod' && !tot ? `<label class="field"><input type="checkbox" id="saMerge"${A.merge ? ' checked' : ''}> 컬러 합치기</label>` : ''}
       <label class="field">찾기 <input type="search" id="saQ" value="${esc(A.q)}" placeholder="${A.by === 'prod' ? '상품명 · 코드 · 브랜드' : SA_BY[A.by]}" autocomplete="off"></label></div></div>`;
+  const picked = [['cat', A.cat], ['c2', A.c2], ['st', A.st]].filter(x => x[1]);
+  if (picked.length) h += `<p class="field" style="margin:8px 2px 0">고른 조건 ${picked.map(([k, v]) => `<button class="btn" type="button" data-saclr="${k}" aria-label="${esc(v)} 조건 지우기">${esc(v)} ✕</button>`).join(' ')} <button class="lnk" type="button" data-saclr="all">모두 지우기</button></p>`;
   const notes = [];
   if (missing) notes.push(`${saSpan(RG)} ${RG.len}일 중 ${RG.ix.length}일만 저장돼 있어 그 날짜만 더했습니다.`);
   if (isMon && !RG.full) notes.push(`${+ym.slice(5)}월은 ${RG.days}일치만 저장돼 있습니다.${daAll && CP.ok ? ` 비교도 ${saSpan(CP)}로 맞췄습니다.` : ''}`);
@@ -2290,11 +2355,13 @@ function renderSales(main) {
   if (!CP.ok && tot) notes.push(`${!RG.full ? '이 달의 판매 리스트가 다 차지 않아' : `비교할 달(${saSpan(CP)})이 모두 저장돼 있지 않아`} 증감과 순위 변동을 비웠습니다.`);
   else if (!CP.ok) notes.push(`비교 기간(${saSpan(CP)}) 판매 리스트가 모두 있지 않아 증감과 순위 변동을 비웠습니다.${A.sort === 'up' ? ' 증가액 대신 순거래액 순으로 보여 줍니다.' : ''}`);
   if (daScope && RG.ix.length < 7) notes.push('DA 판매는 하루 100~200개 안팎이라 7일보다 짧으면 1~2개 차이로 순위가 바뀝니다.');
+  if (daScope && RG.len < 28 && SL.dims(o, A.div, A.div2).includes('c2')) notes.push('DA를 중카테고리로 나누면 묶음마다 몇 개만 팔린 경우가 많습니다. 최근 28일이나 월별로 보면 순위가 안정됩니다.');
   if (sort === 'rr') notes.push(`반품률 순은 판매 ${SL.RET_MIN}개 이상만 보여 줍니다.`);
   if (notes.length) h += `<p class="hint" style="margin:8px 2px 0">${notes.map(esc).join('<br>')}</p>`;
   h += `<div class="tiles" style="margin-top:10px">${tile('순거래액', C.fmtNum(T.g / 1e6, 1), '백만원', `${cl} ${badge(T.g, PT && PT.g)}`)}${tile('판매 거래액', C.fmtNum(T.sg / 1e6, 1), '백만원', `${cl} ${badge(T.sg, PT && PT.sg)}`)}
     ${tile('반품·취소 거래액', C.fmtNum(T.rg / 1e6, 1), '백만원', `판매의 ${rt(T.rr)}% ${pp(T.rr, PT && PT.rr, true)}`)}${tile('순수량', C.fmtNum(T.q), '개', `${cl} ${badge(T.q, PT && PT.q)}`)}
     ${tile('할인율', rt(T.dc), '%', `소비자가 대비 판매액 ${pp(T.dc, PT && PT.dc)}`)}${DAT ? tile('DA 순거래액', C.fmtNum(DAT.g / 1e6, 1), '백만원', `전체의 ${T.g > 0 ? rt(DAT.g / T.g) : '–'}%`) : ''}</div></section>`;
+  h += saSplit(X, RG, CP, o, sort, tot, cl);
   // 급상승
   const up = isMon ? null : SL.rising(X, RG.b, o), upL = up ? up.list.slice(0, 10) : [];
   if (up) h += `<section><div class="sec-h"><h2>급상승 ${SA_BY[A.by]}</h2><span class="desc">${dshort(C.iso(RG.b))} 하루 판매 수량이 직전 ${SL.RISE.days}일 하루 평균의 ${SL.RISE.times}배 이상 · 하루 ${daScope ? SL.RISE.qtyDA : SL.RISE.qty}개 이상${up.ok && up.days < SL.RISE.days ? ` · 직전 ${SL.RISE.days}일 중 ${up.days}일만 있음` : ''}</span></div>`;
@@ -2310,7 +2377,7 @@ function renderSales(main) {
       <td data-csv="${pv && r.pr ? r.pr - r.rank : ''}">${saRankSub(r, pv) || '–'}</td>${A.by === 'prod' ? `<td class="l">${esc(i.b)}</td><td class="l">${esc(i.c1)}</td><td class="l">${esc(i.st)}</td>` : ''}
       ${saCell('g', r.g, 'bl')}${saCell('g', r.up, '', '')}${saCell('g', r.sg)}${saCell('g', r.rg)}${saCell('r', r.rr)}${saCell('q', r.q)}${saCell('r', r.dc)}</tr>${open ? `<tr class="det"><td colspan="${cols}">${saDetail(X, RG.ix, o, r)}</td></tr>` : ''}`;
   }).join('');
-  h += `<section><div class="sec-h"><h2>${esc((SL.SCOPES.find(([k]) => k === A.scope) || [])[1] || '')} ${SA_BY[A.by]} 순위</h2><span class="desc">${saSpan(RG)} · ${esc(SL.SORTS[sort])} 순 · ${C.fmtNum(found.length)}개 중 ${C.fmtNum(rows.length)}개</span><span class="tools"><button class="btn" data-csv-for="saTbl" data-name="판매상품_${C.iso(RG.a)}_${C.iso(RG.b)}">CSV</button></span></div>
+  h += `<section id="saRank"><div class="sec-h"><h2>${esc((SL.SCOPES.find(([k]) => k === A.scope) || [])[1] || '')} ${SA_BY[A.by]} 순위</h2><span class="desc">${saSpan(RG)} · ${esc(SL.SORTS[sort])} 순 · ${C.fmtNum(found.length)}개 중 ${C.fmtNum(rows.length)}개</span><span class="tools"><button class="btn" data-csv-for="saTbl" data-name="판매상품_${C.iso(RG.a)}_${C.iso(RG.b)}">CSV</button></span></div>
     ${rows.length ? `<div class="card tbl-wrap"><table class="grid" id="saTbl"><thead><tr><th><b>${SA_BY[A.by]}</b></th>${A.by === 'prod' ? '<th hidden>상품코드</th>' : ''}<th><b>순위 변동</b></th>${A.by === 'prod' ? '<th class="l"><b>브랜드</b></th><th class="l"><b>카테고리</b></th><th class="l"><b>구분</b></th>' : ''}<th><b>순거래액</b>${u}</th><th><b>비교 증감</b>${u}</th><th><b>판매</b>${u}</th><th><b>반품·취소</b>${u}</th><th><b>반품률</b></th><th><b>순수량</b>개</th><th><b>할인율</b></th></tr></thead><tbody>${body}</tbody></table></div>` : '<p class="hint">조건에 맞는 상품이 없습니다.</p>'}
     <p class="hint" style="margin:6px 2px 0">이름을 누르면 ${A.by === 'prod' ? '컬러별 판매' : '많이 팔린 상품'}와 유입 경로가 펼쳐집니다. 숫자 칸을 드래그하면 합계가 나옵니다.</p></section>
     <section><details class="tbl"><summary>기준 보기</summary><ul class="notes">
@@ -2319,6 +2386,7 @@ function renderSales(main) {
       <li><b>할인율</b> 1 − 판매액 ÷ 소비자가입니다. 판매액은 쿠폰을 뺀 금액이고 반품 행은 계산에서 뺍니다.</li>
       <li><b>금액</b> 모두 부가세 제외입니다. 판매 리스트 금액은 부가세 포함이라 1.1로 나눠, 추이 · 드릴다운과 같은 기준으로 보여 줍니다. 엑셀 합계와 비교할 때는 1.1을 곱하세요.</li>
       <li><b>DA</b> AF코드 이름이 카카오비즈보드 · 카카오모먼트 · 카카오채널검색광고 · 네이버GFA · 인스타그램 · 페이스북 · 버즈빌 · 당근마켓 · 유튜브 · 캐시슬라이드 · 다음 쇼핑박스인 주문입니다. DA 로데이터처럼 LF몰스토어 주문은 빼고, 페이코 · 토스 · 크리테오 · RTB하우스와 네이버 · 다음 검색광고도 넣지 않습니다.</li>
+      <li><b>정상 · 이월 · 입점</b> 팔린 날의 구분입니다. 정상으로 팔리다 이월이 된 상품은 두 구분에 나뉘어 잡히고, 상품 순위표의 '구분' 칸에는 더 많이 팔린 쪽을 적습니다.</li>
       <li><b>컬러 합치기</b> 자사 상품은 코드 앞 9자리가 같으면 한 상품으로 묶습니다. 입점 상품(코드에 XX)은 컬러를 구분할 수 없어 코드 그대로 둡니다.</li>
       <li><b>월별 · 누적</b> DA(카카오 · 네이버 · 인스타그램 포함)는 최근 ${SL.DA_DAYS}일을 일별로 저장해 과거 날짜 지정과 전년 비교가 됩니다. 몰 전체는 최근 ${SL.KEEP_DAYS}일만 일별이고, 그 앞은 월별 상품 합계입니다. 몰 전체 월별 증감은 두 달이 모두 꽉 찼을 때만 보여 줍니다.</li>
       <li><b>DA 로데이터 대조</b> 26.12.18~20은 순거래액이 추이 · 드릴다운의 순결제거래액과, 판매 거래액이 총결제거래액과 AF코드별로 일치했습니다.</li></ul></details></section></div>`;
@@ -2326,7 +2394,11 @@ function renderSales(main) {
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t || S.page !== 'sales') return;
-  if (t.dataset.sa) { const k = t.dataset.sa; if (k === 'span' && t.dataset.sv === 'cu' && S.sales.span !== 'cu') { const D = SV.sec.days ? SX || (SX = SL.prepare(SD)) : SV, g = S.sales.span === 'mon' ? SL.month(D, D.sec.dates.some(d => d.startsWith(S.sales.ym)) && S.sales.ym || C.iso(D.last).slice(0, 7)) : SL.range(D, S.sales.span); S.sales.r0 = C.iso(Math.max(g.a, D.first)); S.sales.r1 = C.iso(g.b); } S.sales[k] = t.dataset.sv; if (k === 'by') { S.sales.q = ''; } if (k !== 'unit') saOpen = ''; render(true); }
+  if (t.dataset.sa) { const k = t.dataset.sa; if (k === 'span' && t.dataset.sv === 'cu' && S.sales.span !== 'cu') { const D = SV.sec.days ? SX || (SX = SL.prepare(SD)) : SV, g = S.sales.span === 'mon' ? SL.month(D, D.sec.dates.some(d => d.startsWith(S.sales.ym)) && S.sales.ym || C.iso(D.last).slice(0, 7)) : SL.range(D, S.sales.span); S.sales.r0 = C.iso(Math.max(g.a, D.first)); S.sales.r1 = C.iso(g.b); } S.sales[k] = t.dataset.sv; if (k === 'div') { S.sales.dall = false; if (S.sales.div2 && (S.sales.div2 === 'st') === (t.dataset.sv === 'st')) S.sales.div2 = t.dataset.sv === 'st' ? 'c1' : 'st'; } if (k === 'by') { S.sales.q = ''; } if (k !== 'unit') saOpen = ''; render(true); }
+  else if (t.dataset.sago) { for (const [k, v] of JSON.parse(t.dataset.sago)) { if (k === 'c1') { S.sales.cat = v; S.sales.c2 = ''; } else if (k === 'c2' && v.includes(SL.SEP)) [S.sales.cat, S.sales.c2] = v.split(SL.SEP); else S.sales[k] = v; } saOpen = ''; S.sales.dall = false; render(true); const s = $id('saDiv'); if (s) s.scrollIntoView({ block: 'start' }); }
+  else if (t.dataset.saclr) { for (const k of t.dataset.saclr === 'all' ? ['cat', 'c2', 'st'] : t.dataset.saclr === 'cat' ? ['cat', 'c2'] : [t.dataset.saclr]) S.sales[k] = ''; saOpen = ''; render(true); }
+  else if (t.dataset.sadall) { S.sales.dall = !S.sales.dall; render(true); }
+  else if (t.dataset.sacsv && saCsv) { const { rows, name } = saCsv(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(v => (/[",\n]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = name + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
   else if (t.dataset.saopen != null) { saOpen = saOpen === t.dataset.saopen ? '' : t.dataset.saopen; saKeep(); }
 });
 // 다시 그려도 순위표 안 스크롤 자리는 그대로

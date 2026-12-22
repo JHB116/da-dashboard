@@ -124,6 +124,15 @@ def test_openpyxl_reader_gives_same(three, monkeypatch):
     pd.testing.assert_frame_equal(a, sales.read(p), check_dtype=False)
 
 
+def test_status_is_kept_as_sold(tmp_path):
+    """정상으로 팔리다 이월이 된 상품 — 판매 당시 구분으로 남는다"""
+    rows = [row(20261101, 1, 'AAAA6D001BK', 1, 1100, 정상이월입점='정상'), row(20261102, 2, 'AAAA6D001BK', 1, 700, 정상이월입점='이월')]
+    o = sales.build_all([save(tmp_path, 'x.xlsx', rows, 1)])
+    for s in (o['sales'], o['salesHist']['mon']):
+        assert {s['prod']['st'][p]: g for p, g in zip(s['f']['p'], s['f']['sg'])} == {'정상': 1100, '이월': 700}
+        assert len(set(s['prod']['p'])) == 1
+
+
 def js(code, data):
     r = subprocess.run(['node', '-e', f"const S=require({json.dumps(str(HERE.parent / 'sales.js'))});const D=JSON.parse(require('fs').readFileSync(0));{code}"],
                        input=json.dumps(data), capture_output=True, text=True, encoding='utf-8')

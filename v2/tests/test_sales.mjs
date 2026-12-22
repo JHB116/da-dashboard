@@ -78,3 +78,17 @@ test('누적: 월별 · 전년 비교 · 매일 이어 가기', () => {
   // 일별 21일이 다 있으면 새 합계로 바뀐다
   const H3 = S.roll(H, sec(full('2026-12', 21, 300))); assert.equal(H3.mon.days[2], 21);
 });
+
+test('나눠 보기: 정상 · 이월은 판매 당시 구분, 카테고리는 대 → 중까지', () => {
+  const s = sec([['2026-12-01', BK, KB, 100, 1], ['2026-12-01', BK, LF, 50, 1]]), t = sec([['2026-12-02', BK, KB, 70, 1]]);
+  s.prod.st = s.prod.st.map(() => '정상'); t.prod.st = t.prod.st.map(() => '이월');
+  for (const k of ['c1', 'c2']) for (const x of [s, t]) x.prod[k] = x.prod[k].map(() => (k === 'c1' ? '여성의류' : '코트'));
+  const X = S.prepare(S.merge(s, t)), oo = { ...o, scope: 'all' }, g = m => Math.round(S.total(m).g);
+  const G = S.split(X, [0, 1], oo, ['st']);
+  assert.deepEqual(S.divOrder('st', new Map([...G].map(([k, v]) => [k, v.all]))).map(k => [k, g(G.get(k).all)]), [['정상', 150], ['이월', 70]]);      // 이월이 됐어도 앞서 정상으로 판 금액은 정상
+  const R = S.rank(S.aggregate(X, [0, 1], oo), null, 'g'); assert.equal(R.length, 1); assert.equal(S.info(X, R[0]).n, 1);                       // 순위표에서는 한 상품
+  assert.equal(S.detail(X, [0, 1], oo, R[0].ps).prods.length, 1);
+  const Z = S.split(X, [0, 1], oo, ['c2', 'st']); assert.deepEqual([...Z.keys()], ['여성의류 › 코트']); assert.equal(g(Z.get('여성의류 › 코트').sub.get('이월')), 70);
+  assert.equal(g(S.aggregate(X, [0, 1], { ...oo, cat: '여성의류', c2: '코트', st: '이월' })), 70);
+  assert.deepEqual([S.dims({}, 'c1', 'st'), S.dims({ cat: 'a' }, 'c1', 'st'), S.dims({ cat: 'a', c2: 'b' }, 'c1', 'st'), S.dims({}, 'st', 'c2'), S.dims({}, 'c1', 'c2')], [['c1', 'st'], ['c2', 'st'], ['st'], ['st', 'c2'], ['c1']]);
+});

@@ -154,33 +154,34 @@ def style_key(code: str) -> str:
 
 def encode(df: pd.DataFrame, files: list, dates=None) -> dict:
     """dates: 실적이 없는 날도 '받은 날짜'로 남길 때 준다"""
-    df = df.sort_values('date', kind='stable')
+    # 상품 = 코드 × 구분(정상 · 이월 · 입점). 정상으로 팔리다 이월이 된 상품도 판매 당시 구분으로 남긴다
+    df = df.assign(k=df['p'].astype(str) + '\t' + df['st'].astype(str)).sort_values('date', kind='stable')
     # 상품명 앞 문구([시즌오프] 등)는 날마다 바뀐다 → 가장 최근 값
-    prod = df.groupby('p', sort=True)[MASTER].last()
+    prod = df.groupby('k', sort=True)[['p', *MASTER]].last()
     af = df.groupby('a', sort=True)[['an', 'ag']].last()
-    g = df.groupby(['date', 'p', 'a', 'c'], sort=True)[METS].sum().reset_index()
+    g = df.groupby(['date', 'k', 'a', 'c'], sort=True)[METS].sum().reset_index()
     dates = sorted(dates if dates is not None else g['date'].unique())
     chs = sorted(g['c'].unique())
     ix = lambda vals: {v: i for i, v in enumerate(vals)}
     ints = lambda s: [int(round(x)) for x in s]
     return {
         'v': VERSION, 'files': files, 'dates': [pd.Timestamp(d).strftime('%Y-%m-%d') for d in dates],
-        'prod': {'p': list(prod.index), **{k: list(prod[k]) for k in MASTER}},
+        'prod': {'p': list(prod['p']), **{k: list(prod[k]) for k in MASTER}},
         'af': {'a': list(af.index), 'n': list(af['an']), 'g': list(af['ag'])},
         'ch': chs,
-        'f': {'d': ints(g['date'].map(ix(dates))), 'p': ints(g['p'].map(ix(prod.index))), 'a': ints(g['a'].map(ix(af.index))),
+        'f': {'d': ints(g['date'].map(ix(dates))), 'p': ints(g['k'].map(ix(prod.index))), 'a': ints(g['a'].map(ix(af.index))),
               'c': ints(g['c'].map(ix(chs))), **{k: ints(g[k]) for k in METS}},
     }
 
 
 # ── 파일 하나 → 일별 합산 · DA 일별 · 월별 상품 합산 ──
 def _month(df: pd.DataFrame) -> pd.DataFrame:
-    """월 × 스타일(컬러 합침) × 매장유형그룹. 이름 · 분류는 그달 가장 많이 팔린 코드의 값"""
+    """월 × 스타일(컬러 합침) × 구분 × 매장유형그룹. 이름 · 분류는 그달 가장 많이 팔린 코드의 값"""
     m = df.assign(m=df['date'].dt.to_period('M').dt.start_time, s=df['p'].map({p: style_key(p) for p in df['p'].unique()}))
-    best = m.groupby(['m', 's', 'p'])['sg'].sum().reset_index().sort_values(['sg', 'p'], ascending=[False, True], kind='stable').drop_duplicates(['m', 's'])
-    name = df.sort_values('date', kind='stable').groupby('p')[MASTER].last()
-    best = best.join(name, on='p')[['m', 's', *MASTER]]
-    return m.groupby(['m', 's', 'c'])[METS].sum().reset_index().merge(best, on=['m', 's'])
+    best = m.groupby(['m', 's', 'st', 'p'])['sg'].sum().reset_index().sort_values(['sg', 'p'], ascending=[False, True], kind='stable').drop_duplicates(['m', 's', 'st'])
+    name = df.sort_values('date', kind='stable').groupby(['p', 'st'])[[k for k in MASTER if k != 'st']].last()
+    best = best.join(name, on=['p', 'st'])[['m', 's', *MASTER]]
+    return m.groupby(['m', 's', 'st', 'c'])[METS].sum().reset_index().merge(best, on=['m', 's', 'st'])
 
 
 def _part(path: Path, drop=()) -> dict:
@@ -191,8 +192,8 @@ def _part(path: Path, drop=()) -> dict:
         bd.log(f'  · {d:%Y-%m-%d}: 판매 {x["sg"]:,.0f}원 · 반품·취소 {x["rg"]:,.0f}원 · 순 {x["sg"] - x["rg"]:,.0f}원')
     if df['date'].nunique() > 7:
         bd.log(f'  · {df["date"].min():%Y-%m-%d} ~ {df["date"].max():%Y-%m-%d} {df["date"].nunique()}일 · {len(df):,}행 · 순 {df["sg"].sum() - df["rg"].sum():,.0f}원')
-    keys = ['date', 'p', 'a', 'c']
-    day = df.groupby(keys, sort=True).agg({**{k: 'sum' for k in METS}, **{k: 'last' for k in [*MASTER, 'an', 'ag']}}).reset_index()
+    keys = ['date', 'p', 'st', 'a', 'c']
+    day = df.groupby(keys, sort=True).agg({**{k: 'sum' for k in METS}, **{k: 'last' for k in [*MASTER, 'an', 'ag'] if k != 'st'}}).reset_index()
     da = day['a'].map(day.drop_duplicates('a').set_index('a')['an'].map(is_da))
     return {'dates': sorted(df['date'].unique()), 'da': day[da.astype(bool) & (day['c'] == DA_CH)], 'mon': _month(df), 'day': day}
 
@@ -235,9 +236,9 @@ def _plain(frames) -> pd.DataFrame:
 
 def fold(m: pd.DataFrame) -> pd.DataFrame:
     """한 달치 월별 합산 → 판매 거래액 상위 MONTH_TOP 스타일만 남기고, 나머지는 브랜드 × 카테고리 × 구분의 '그 외 상품'으로 묶는다(합계는 그대로)"""
-    t = m.groupby('s')['sg'].sum().reset_index().sort_values(['sg', 's'], ascending=[False, True], kind='stable')
-    rest = ~m['s'].isin(set(t['s'].head(MONTH_TOP)))
-    m = m.copy()
+    m = m.assign(k=m['s'] + '\t' + m['st'])
+    t = m.groupby('k')['sg'].sum().reset_index().sort_values(['sg', 'k'], ascending=[False, True], kind='stable')
+    rest = ~m['k'].isin(set(t['k'].head(MONTH_TOP)))
     m.loc[rest, 's'] = REST + m['b'] + '|' + m['c1'] + '|' + m['st']
     m.loc[rest, 'n'] = REST_NAME
     m.loc[rest, ['c2', 'c3']] = ''
@@ -256,8 +257,8 @@ def _history(parts: list, files: list) -> dict:
     for p in months:
         m = mon[mon['m'] == p.start_time]
         # 한 달이 여러 파일에 나뉜 때: 이름은 더 많이 팔린 파일의 것
-        nm = m.sort_values('sg', ascending=False, kind='stable').drop_duplicates('s').set_index('s')[MASTER]
-        g = m.groupby(['s', 'c'])[METS].sum().reset_index().join(nm, on='s')
+        nm = m.sort_values('sg', ascending=False, kind='stable').drop_duplicates(['s', 'st']).set_index(['s', 'st'])[[k for k in MASTER if k != 'st']]
+        g = m.groupby(['s', 'st', 'c'])[METS].sum().reset_index().join(nm, on=['s', 'st'])
         out.append(fold(g).assign(date=p.start_time, a='', an='', ag=''))
     sec = encode(pd.concat(out, ignore_index=True).rename(columns={'s': 'p'}), files, [p.start_time for p in months])
     sec['days'] = [int(days[p]) for p in months]

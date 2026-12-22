@@ -73,16 +73,45 @@
     const n = R.full ? monthLen(y) : Math.min(R.len, monthLen(y)), p = month(X, y, n);
     return { ...p, b: p.a + n - 1, ok: R.days > 0 && R.days === R.len && p.days === n };
   }
-  // o = {scope, by: 'prod'|'b'|'c1', merge, st, cat} → Map(이름 → 합계)
-  function aggregate(X, ix, o) {
-    const { f, prod, ch } = X.sec, on = new Set(ix), out = new Map(), n = f.d.length;
-    const chOk = ch.map(c => inCh(o.scope, c));
+  // 거르기 — o = {scope, st, cat, c2}
+  function filter(X, ix, o) {
+    const { f, prod, ch } = X.sec, on = new Set(ix), chOk = ch.map(c => inCh(o.scope, c));
     const afOk = X.md.map(m => inAf(o.scope, m));
+    const pOk = prod.p.map((_, i) => (!o.st || prod.st[i] === o.st) && (!o.cat || prod.c1[i] === o.cat) && (!o.c2 || prod.c2[i] === o.c2));
+    return i => on.has(f.d[i]) && pOk[f.p[i]] && afOk[f.a[i]] && chOk[f.c[i]];
+  }
+  // 나누는 기준. 소카테고리는 묶음 절반이 3일에 6개 이하로 팔리고 빈 값도 13%라 쓰지 않는다
+  const DIVS = { st: '정상·이월·입점', c1: '대카테고리', c2: '중카테고리' }, SEP = ' › ';
+  // 고른 기준 → 실제로 나눌 기준 1~2개. 대카테고리를 골라 놓았으면 중으로, 중까지 골랐으면 정상·이월·입점만. 카테고리끼리는 겹쳐 나누지 않는다
+  function dims(o, d1, d2) {
+    const on = k => (k === 'c1' || k === 'c2' ? (o.c2 ? '' : o.cat ? 'c2' : k) : k), a = on(d1) || 'st', b = on(d2 || '');
+    return !b || (a === 'st') === (b === 'st') ? [a] : [a, b];
+  }
+  // 나눠 보기 — ds(기준 1~2개)로 나눈 상품 합계: Map(첫째 → { all: Map(상품 → 합계), sub: Map(둘째 → Map(상품 → 합계)) })
+  function split(X, ix, o, ds) {
+    const { f, prod } = X.sec, ok = filter(X, ix, o), key = o.merge ? prod.p.map(styleKey) : prod.p, out = new Map();
+    const at = ds.map(k => { const v = k === 'c2' ? prod.c2.map((c, p) => (o.cat ? '' : prod.c1[p] + SEP) + (c || '')) : prod[k].map(x => x || ''); return i => v[f.p[i]]; });      // 중카테고리는 '여성의류 › 코트' — 같은 이름이 여러 대카테고리에 있다
+    const add = (M, i) => { const p = f.p[i], k = key[p]; let t = M.get(k); if (!t) M.set(k, t = { k, ps: new Set(), sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 }); t.ps.add(p); for (const m of METS) t[m] += f[m][i]; };
+    for (let i = 0; i < f.d.length; i++) {
+      if (!ok(i)) continue;
+      const a = at[0](i); let G = out.get(a); if (!G) out.set(a, G = { all: new Map(), sub: new Map() });
+      add(G.all, i);
+      if (at[1]) { const b = at[1](i); let S = G.sub.get(b); if (!S) G.sub.set(b, S = new Map()); add(S, i); }
+    }
+    return out;
+  }
+  // 묶음 순서 — 정상·이월·입점은 정해진 순서, 카테고리는 순거래액 순. 이름 없는 묶음은 맨 뒤
+  function divOrder(dim, G) {
+    const fix = dim === 'st' ? ['정상', '이월', '입점'] : null, at = k => { const i = fix ? fix.indexOf(k) : 0; return !k || k.endsWith(SEP) ? 999 : i < 0 ? 900 : i; };
+    return [...G].map(([k, m]) => [k, total(m)]).sort((x, y) => at(x[0]) - at(y[0]) || y[1].g - x[1].g).map(x => x[0]);
+  }
+  // o = {scope, by: 'prod'|'b'|'c1', merge, st, cat, c2} → Map(이름 → 합계)
+  function aggregate(X, ix, o) {
+    const { f, prod } = X.sec, ok = filter(X, ix, o), out = new Map(), n = f.d.length;
     const key = o.by === 'b' || o.by === 'c1' ? prod[o.by] : o.merge ? prod.p.map(styleKey) : prod.p;
-    const pOk = prod.p.map((_, i) => (!o.st || prod.st[i] === o.st) && (!o.cat || prod.c1[i] === o.cat));
     for (let i = 0; i < n; i++) {
       const p = f.p[i];
-      if (!on.has(f.d[i]) || !pOk[p] || !afOk[f.a[i]] || !chOk[f.c[i]]) continue;
+      if (!ok(i)) continue;
       const k = key[p]; let t = out.get(k);
       if (!t) out.set(k, t = { k, ps: new Set(), sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 });
       t.ps.add(p); for (const m of METS) t[m] += f[m][i];
@@ -113,7 +142,7 @@
     const { prod } = X.sec, ps = [...r.ps];
     let best = ps[0];
     if (ps.length > 1) { if (!X.sold) { X.sold = new Float64Array(prod.p.length); const { f } = X.sec; for (let i = 0; i < f.p.length; i++) X.sold[f.p[i]] += f.sg[i]; } for (const p of ps) if (X.sold[p] > X.sold[best]) best = p; }
-    return { code: prod.p[best], name: prod.n[best], b: prod.b[best], c1: prod.c1[best], c2: prod.c2[best], st: prod.st[best], n: ps.length };
+    return { code: prod.p[best], name: prod.n[best], b: prod.b[best], c1: prod.c1[best], c2: prod.c2[best], st: prod.st[best], n: new Set(ps.map(p => prod.p[p])).size };
   }
   // 급상승 — 기준 기간의 마지막 날 판매가 그 앞 7일 하루 평균의 2배 이상 (반품은 빼지 않은 판매 기준: 늦게 정산된 반품에 흔들리지 않게)
   function rising(X, end, o) {
@@ -129,12 +158,12 @@
   }
   // 한 줄 펼쳐 보기 — 안에 든 상품(컬러) · 어디로 들어와 샀는지
   function detail(X, ix, o, ps) {
-    const { f, prod, af, ch } = X.sec, on = new Set(ix), P = new Map(), A = new Map();
+    const { f, prod, af } = X.sec, ok = filter(X, ix, o), P = new Map(), A = new Map(), first = new Map();
     const add = (M, k, i) => { let t = M.get(k); if (!t) M.set(k, t = { k, sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 }); for (const m of METS) t[m] += f[m][i]; };
     for (let i = 0; i < f.d.length; i++) {
-      if (!ps.has(f.p[i]) || !on.has(f.d[i])) continue;
-      if (!inAf(o.scope, X.md[f.a[i]]) || !inCh(o.scope, ch[f.c[i]])) continue;
-      add(P, f.p[i], i); add(A, f.a[i], i);
+      if (!ps.has(f.p[i]) || !ok(i)) continue;
+      const c = prod.p[f.p[i]]; if (!first.has(c)) first.set(c, f.p[i]);      // 정상 · 이월로 나뉜 같은 코드는 한 줄로
+      add(P, first.get(c), i); add(A, f.a[i], i);
     }
     const out = (M, fn) => [...M.values()].map(t => ({ ...done(t), ...fn(t.k) })).sort((a, b) => b.g - a.g);
     return { prods: out(P, p => ({ code: prod.p[p][0] === REST ? '' : prod.p[p], name: prod.n[p] })), afs: out(A, a => ({ code: af.a[a], name: afName(af.n[a]) || af.g[a], md: X.md[a] })) };
@@ -158,9 +187,9 @@
         if (!keep[j][s.f.d[i]]) continue;
         const p = s.f.p[i], a = s.f.a[i], c = s.ch[s.f.c[i]];
         if (!pm.has(p)) {
-          const code = s.prod.p[p]; let x = pI.get(code);
+          const code = s.prod.p[p], pk = code + '\t' + s.prod.st[p]; let x = pI.get(pk);      // 상품 = 코드 × 판매 당시 구분
           const fresh = x == null;
-          if (fresh) { x = out.prod.p.length; pI.set(code, x); out.prod.p.push(code); }
+          if (fresh) { x = out.prod.p.length; pI.set(pk, x); out.prod.p.push(code); }
           if (fresh || over) for (const k of MASTER) out.prod[k][x] = s.prod[k][p];
           pm.set(p, x);
         }
@@ -184,7 +213,7 @@
     const o = { v: 1, files: files || [], dates, prod: { p: [], n: [], b: [], c1: [], c2: [], c3: [], st: [] }, af: { a: [], n: [], g: [] }, ch: [], f: { d: [], p: [], a: [], c: [] } }, I = { p: new Map(), a: new Map(), c: new Map() };
     for (const m of METS) o.f[m] = [];
     const id = (M, k, add) => { let x = M.get(k); if (x == null) { M.set(k, x = M.size); add(); } return x; };
-    return { o, prod: (code, v) => { const x = id(I.p, code, () => o.prod.p.push(code)); MASTER.forEach((k, i) => { o.prod[k][x] = v[i]; }); return x; },      // 이름은 나중 것(최근 달)
+    return { o, prod: (code, v) => { const x = id(I.p, code + '\t' + v[5], () => o.prod.p.push(code)); MASTER.forEach((k, i) => { o.prod[k][x] = v[i]; }); return x; },      // 이름은 나중 것(최근 달)
       af: (a, n, g) => id(I.a, a, () => { o.af.a.push(a); o.af.n.push(n); o.af.g.push(g); }), ch: c => id(I.c, c, () => o.ch.push(c)),
       row: (d, p, a, c, t) => { o.f.d.push(d); o.f.p.push(p); o.f.a.push(a); o.f.c.push(c); for (const m of METS) o.f[m].push(t[m]); } };
   };
@@ -201,7 +230,7 @@
   }
   // 일별 판매(sec) → 월 × 상품 합계 (sales.py _month · fold 와 같은 규칙)
   function monOf(sec, top = MONTH_TOP) {
-    const { f, prod, ch } = sec, yms = [...new Set(sec.dates.map(d => d.slice(0, 7)))], mi = sec.dates.map(d => yms.indexOf(d.slice(0, 7))), key = prod.p.map(styleKey);
+    const { f, prod, ch } = sec, yms = [...new Set(sec.dates.map(d => d.slice(0, 7)))], mi = sec.dates.map(d => yms.indexOf(d.slice(0, 7))), style = prod.p.map(styleKey), key = style.map((s, i) => s + '\t' + prod.st[i]);
     const T = yms.map(() => new Map());
     for (let i = 0; i < f.d.length; i++) {
       const p = f.p[i], S = T[mi[f.d[i]]], k = key[p]; let s = S.get(k);
@@ -215,7 +244,7 @@
       const rest = new Map();
       [...S.values()].sort((x, y) => y.sg - x.sg || lt(x.k, y.k)).forEach((s, r) => {
         const p = [...s.code].sort((x, y) => y[1] - x[1] || lt(prod.p[x[0]], prod.p[y[0]]))[0][0], v = MASTER.map(k => prod[k][p]);
-        if (r < top) { const x = M.prod(s.k, v); for (const [c, t] of s.c) M.row(d, x, a, M.ch(ch[c]), t); return; }
+        if (r < top) { const x = M.prod(style[p], v); for (const [c, t] of s.c) M.row(d, x, a, M.ch(ch[c]), t); return; }
         const k = REST + v[1] + '|' + v[2] + '|' + v[5], x = M.prod(k, [REST_NAME, v[1], v[2], '', '', v[5]]);
         for (const [c, t] of s.c) { const kk = x + '|' + c; let u = rest.get(kk); if (!u) rest.set(kk, u = { x, c, t: { sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 } }); for (const m of METS) u.t[m] += t[m]; }
       });
@@ -240,7 +269,7 @@
   // 저장된 일별 판매로 누적을 이어 간다 — 매일 파일만 넣어도 DA 일별과 이번 달 합계가 쌓이고, 92일이 지나 일별에서 빠진 달도 남는다
   function roll(H, sec) { return sec && sec.dates.length ? mergeHist(H, { da: daOf(sec), mon: monOf(sec) }) : H || null; }
 
-  const api = { DA_DAYS, MONTH_TOP, REST, isDA, months, month, compareMonth, shiftMonth, daOf, monOf, mergeHist, roll, KEEP_DAYS, MEDIA, SCOPES, SORTS, RISE, RET_MIN, media, afName, styleKey, prepare, range, compare, aggregate, total, rank, info, rising, detail, merge };
+  const api = { DIVS, SEP, dims, split, divOrder, DA_DAYS, MONTH_TOP, REST, isDA, months, month, compareMonth, shiftMonth, daOf, monOf, mergeHist, roll, KEEP_DAYS, MEDIA, SCOPES, SORTS, RISE, RET_MIN, media, afName, styleKey, prepare, range, compare, aggregate, total, rank, info, rising, detail, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaSales = api;
 })(typeof window !== 'undefined' ? window : globalThis);
