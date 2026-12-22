@@ -149,3 +149,63 @@ test('효율 우선: 참고안이 월말 예상 효율을 목표에 맞추고 �
   assert.match(A.check(T, null, {}).warns.join(), /못 미칩니다/);
   assert.match(A.prompt(T), /효율 우선/); assert.ok(!/NaN|undefined|Infinity/.test(A.prompt(T)));
 });
+// 당일 실적 — 태블로 표
+const MONTH = { budget: {}, target: { spend: 14000000, rev: 70000000 }, targetSns: { spend: 9000000, rev: 30000000 } };
+const NOW = [['매체명', '상품명', '비용출처', '기획전 번호', '하위캠페인', 'AF코드이름', '광고비', '순결제거래액', '가입회원'],
+  ['총합계', '', '', '', '', '', '999,999', '9,999,999', '9'],
+  ['카카오', '모먼트', '거래액확대', '900001', '가을여성페스타', '가을여성_이미지A(ADID)', '20,000', '₩100,000', '1'],
+  ['', '', '신규고객확대', '900001', '가을여성페스타', '가을여성_이미지A(관심사)', '60,000', '0', '2'],
+  ['', '비즈보드', '거래액확대', '900077', '없는행사', '없는행사(ADID)', '5,000', '40,000', '0'],
+  ['네이버', '스마트채널', '거래액확대', '900001', '가을여성페스타', '가을여성_200(ADID)', '50,000', '300,000', '0'],
+  ['페이코', '', '거래액확대', '', '', '', '1,000', '7,000', '0']];
+const today = (rows = NOW, o = {}) => ({ date: '2026-12-22', hour: 12, text: rows.map(r => r.join('\t')).join('\n'), ...o });
+test('당일 실적: 합계 행 제외 · 묶음 칸 채우기 · 행 연결 · 못 이은 실적도 합계에 포함', () => {
+  const T = build({ ...MONTH, today: today() });
+  assert.equal(T.nowErr, ''); assert.equal(T.now.n, 5); assert.equal(T.now.none.n, 1); assert.equal(T.now.none.nrev, 7000);
+  assert.equal(row(T, 'K01').now.nrev, 100000); assert.equal(row(T, 'K02').now.join, 2); assert.equal(row(T, 'K03').now, null);
+  assert.equal(T.now.sofar.카카오.cost, 85000);
+  assert.match(A.prompt(T), /당일 실적 \(12\/22\(화\) 12시까지\)/); assert.ok(!/NaN|undefined|Infinity/.test(A.prompt(T)));
+});
+test('당일 실적: AF코드만 있어도 로우의 같은 코드로 매체 · 비용출처를 채운다 (CSV)', () => {
+  const s = F.raw(), codes = F.RAW.map((_, i) => 'AF' + i); s.dims.af = codes; s.f.af = s.f.d.map((_, i) => i % codes.length);
+  const T = build({ ...MONTH, X: A.indexRaw(C.prepare(s)), today: { date: '2026-12-22', hour: 10, text: 'AF코드,합계(지표_광고비),지표_순결제거래액\nAF0,"10,000","55,000"\nAF99,1,2\n' } });
+  assert.equal(row(T, 'K01').now.nrev, 55000); assert.equal(row(T, 'K01').now.cost, 10000); assert.equal(T.now.none.n, 1);
+});
+test('당일 실적: 날짜 열이 있으면 오늘 행만, 읽을 수 없으면 이유를 알려 준다', () => {
+  const add = d => NOW.map((r, i) => [i ? d(i) : '일자', ...r]);
+  assert.equal(build({ ...MONTH, today: today(add(i => (i === 2 ? '2026-12-22' : '2026. 12. 21'))) }).now.n, 1);
+  assert.match(build({ ...MONTH, today: today(add(() => '2026-12-21')) }).nowErr, /행이 없습니다/);
+  assert.match(build({ ...MONTH, today: { date: '2026-12-22', hour: 9, text: 'a\tb\n1\t2' } }).nowErr, /제목 줄/);
+  assert.equal(build({ ...MONTH, today: today(NOW, { date: '2026-12-21' }) }).now, null);      // 로우가 들어온 날의 당일 실적은 쓰지 않는다
+});
+test('예상 실적: 오늘 마감 = 지금까지 + 남은 돈 × 7일 ROAS, 이달 = 쓴 돈 + 앞으로 쓸 돈', () => {
+  const T = build({ ...MONTH, today: today() }), L = A.forecast(T, r => r.cur), g = n => L.find(x => x.name === n), k = row(T, 'K01');
+  const e = (r, w) => { const b = r.cur * T.F.burnF[r.media], so = w ? w.cost : 0, c = Math.max(so, b); return [c, (w ? w.nrev : 0) + (c - so) * r.rev]; };
+  const want = ['K01', 'K02', 'K03', 'K04'].map(id => e(row(T, id), row(T, id).now)).reduce((a, b) => [a[0] + b[0], a[1] + b[1]]);
+  assert.ok(Math.abs(g('카카오').today.cost - want[0] - 5000) < 1); assert.ok(Math.abs(g('카카오').today.nrev - want[1] - 40000) < 1);
+  assert.ok(e(row(T, 'K02'), row(T, 'K02').now)[0] === 60000);             // 이미 세팅보다 더 쓴 그룹은 쓴 만큼
+  const N = g('네이버'), day = 150000 * T.F.burnF.네이버; assert.ok(Math.abs(N.month.cost - (150000 * 21 + day * 10)) < 1); assert.ok(Math.abs(N.week.cost - (150000 + day * 6)) < 1);
+  assert.equal(g('포탈 합계').target.nrev, 70000000); assert.ok(g('SNS 합계').month.cost > g('인스타그램').month.cost);
+  const up = A.forecast(T, r => (r === k ? 80000 : r.cur)).find(x => x.name === '카카오'); assert.ok(up.month.cost > g('카카오').month.cost);
+});
+test('당일 광고비 열이 없으면 시각에 비례해 쓴 것으로 본다', () => {
+  const T = build({ ...MONTH, today: today(NOW.map(r => r.filter((_, i) => i !== 6))) }), L = A.forecast(T, r => r.cur);
+  assert.equal(T.now.hasCost, false); assert.equal(L[0].sofar.cost, null);
+  assert.ok(Math.abs(L[0].today.cost - 300000 * T.F.burnF.카카오) < 1); assert.ok(!/NaN|undefined|Infinity/.test(A.prompt(T)));
+});
+test('내일을 조정할 때 오늘 쓴 돈은 당일 실적의 마감 예상을 쓴다', () => {
+  const T0 = build({ ...MONTH, apply: '2026-12-23' }), T = build({ ...MONTH, apply: '2026-12-23', today: today() });
+  assert.equal(T0.pools.카카오.spent, 290000 + 300000); assert.ok(T.pools.카카오.spent < T0.pools.카카오.spent); assert.ok(!T.alerts.some(a => /최신/.test(a.title)));
+});
+test('여러 날 적용: 금~일 열만 채우고 요약 · 전달문에 기간이 들어간다', () => {
+  const T = build({ ...MONTH, apply: '2026-12-25', to: '2026-12-27' }), a = ans(T, { rows: [{ id: 'K04', budget: 40000 }], ideas: [{ title: '홈피드', src: '거래액확대', pno: '900001', product: '홈피드', budget: 30000 }] }), ck = A.check(T, a, okAll(a));
+  assert.equal(T.span, 3); assert.equal(A.sheetColumn(T, ck, false).split('\n')[3], '40,000\t40,000\t40,000');
+  assert.deepEqual(A.newRows(T, ck).split('\t').slice(-7), ['', '', '', '', '30,000', '30,000', '30,000']);
+  assert.match(A.agency(T, ck), /12\/25\(금\)~12\/27\(일\)/); assert.match(A.prompt(T), /3일치를 한 번에/);
+  assert.equal(build({ ...MONTH, to: '2026-12-31' }).to, T.end); assert.equal(build(MONTH).span, 1);
+});
+test('월 목표를 넘겨도 지금 세팅에서 늘리지 않으면 복사를 막지 않는다', () => {
+  const T = build({ ...MONTH, targetSns: { spend: 1000000 } });
+  assert.equal(T.pools.인스타그램.avail, 0); let ck = A.check(T, null, {}); assert.ok(!ck.errors.some(x => /인스타/.test(x))); assert.ok(ck.warns.some(x => /인스타그램/.test(x)));
+  ck = A.check(T, null, { I02: { s: 'ok', v: 90000 } }); assert.match(ck.errors.join(), /인스타그램/); assert.match(A.prompt(T), /남은 금액이 없다/);
+});
