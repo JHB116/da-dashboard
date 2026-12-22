@@ -21,7 +21,7 @@
     if (!loaded || !child.contentWindow) return;
     const w = child.contentWindow, st = args.gemini || {};
     w.DA_GEMINI = { ready: !!st.configured, model: st.model || '', request: req => send('streamlit:setComponentValue', { value: req }) };
-    w.DA_SHEET = { request: req => send('streamlit:setComponentValue', { value: req }) };
+    w.DA_SHEET = { saved: !!args.sheetDefault, savedMix: !!args.mixDefault, request: req => send('streamlit:setComponentValue', { value: req }) };
     if (typeof w.DA_SHEET_READY === 'function') w.DA_SHEET_READY();
     const q = args.sheetResponse;
     if (q && q.id && q.id !== lastSheet && typeof w.DA_SHEET_RECEIVE === 'function') { lastSheet = q.id; w.DA_SHEET_RECEIVE(q); }

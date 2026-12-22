@@ -34,8 +34,8 @@ test('로우 연결: 디스플레이 = 모먼트, 같은 기획전 행은 하위
   assert.equal(row(T, 'K03').shared, false);
 });
 test('로우 연결 안 된 행은 이유를 알려 준다', () => {
-  const T = build({}, F.sheet().replace('900002\t집행중', '900077\t집행중'));
-  assert.equal(T.linked.bad.length, 1); assert.match(T.linked.bad[0].hint, /없습니다/);
+  const T = build({}, F.sheet().replace('골프(ADID)\t1004\t900002\t집행중', '스키(ADID)\t1004\t900077\t집행중'));
+  assert.equal(T.linked.bad.length, 1); assert.match(T.linked.bad[0].hint, /없습니다/); assert.ok(T.scope.find(r => r.pno === '900077').hint);
   assert.ok(T.linked.extra.some(x => x.pno === '900002'));
 });
 test('쓸 수 있는 금액 = (주예산 − 쓴 돈 − 예정분) ÷ 남은 일수', () => {
@@ -208,4 +208,41 @@ test('월 목표를 넘겨도 지금 세팅에서 늘리지 않으면 복사를 
   const T = build({ ...MONTH, targetSns: { spend: 1000000 } });
   assert.equal(T.pools.인스타그램.avail, 0); let ck = A.check(T, null, {}); assert.ok(!ck.errors.some(x => /인스타/.test(x))); assert.ok(ck.warns.some(x => /인스타그램/.test(x)));
   ck = A.check(T, null, { I02: { s: 'ok', v: 90000 } }); assert.match(ck.errors.join(), /인스타그램/); assert.match(A.prompt(T), /남은 금액이 없다/);
+});
+test('대행사 코멘트: 요약에 들어가고 답변을 읽는다 (없으면 요약에 안 나온다)', () => {
+  const T = build(MONTH), p = A.prompt(T, { agency: '골프 증액 필요합니다' });
+  assert.match(p, /## 대행사 코멘트[\s\S]*골프 증액 필요합니다/); assert.match(p, /"agency":\[/); assert.ok(!/대행사 코멘트|"agency"/.test(A.prompt(T)));
+  const a = ans(T, { rows: [], ideas: [], agency: [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.' }, {}] });
+  assert.deepEqual(a.agency, [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.' }]); assert.deepEqual(ans(T, { rows: [] }).agency, []);
+});
+
+test('로우 연결: 인스타 매체명 FB/IG, 비어 있는 기획전번호 칸, 기획전이 바뀐 같은 이름 그룹', () => {
+  const one = (T, no, md) => T.scope.find(r => r.pno === no && r.media === md);
+  // 로우의 인스타그램 매체명은 'FB/IG' 로 온다
+  const ig = F.raw(); ig.dims.md = ig.dims.md.map(v => (v === '페이스북' ? 'FB/IG' : v)); ig.dims.pr = ig.dims.pr.map(v => (v === '전환' ? '컬렉션' : v));
+  const T1 = build({ X: A.indexRaw(C.prepare(ig)) }); assert.equal(T1.linked.bad.length, 0); assert.ok(T1.scope.filter(r => r.media === '인스타그램').every(r => r.t1.cost > 0));
+  // 번호 칸이 비고 이름에만 적힌 경우. 날짜(260922)는 번호로 읽지 않는다
+  const nm = F.raw(); nm.dims.pno = nm.dims.pno.map(v => (v === '900002' ? '' : v)); nm.dims.afn = nm.dims.afn.map(v => (v === '골프_배너(ADID)' ? 'BZ_260922_LF_112445_골프_배너(ADID)' : v));
+  const T2 = build({ X: A.indexRaw(C.prepare(nm)) }, F.sheet().replace('골프(ADID)\t1004\t900002', '골프(ADID)\t1004\t112445')); assert.equal(one(T2, '112445', '카카오').t1.cost, 98000);
+  // 이번 주에 기획전번호만 바뀐 그룹 → 같은 이름 그룹의 실적. 쓴 총액에는 넣지 않는다
+  const T3 = build({}, F.sheet().replace('골프(ADID)\t1004\t900002', '골프(ADID)\t1004\t900055')), r = one(T3, '900055', '카카오');
+  assert.equal(r.via, 'name'); assert.equal(r.t1.cost, 98000); assert.equal(T3.linked.bad.length, 0); assert.ok(!T3.linked.extra.some(x => x.product === '비즈보드' && x.pno === '900002')); assert.match(A.prompt(T3), /같은 이름 그룹/);
+  // 이름이 일부만 같으면 잇지 않는다 (여성골프 ≠ 골프), 타겟이 다르면 잇지 않는다
+  for (const g of ['성(ADID)', '골프(관심사)']) assert.equal(one(build({}, F.sheet().replace('골프(ADID)\t1004\t900002', `${g}\t1004\t900055`)), '900055', '카카오').idx.length, 0);
+  // 비용출처만 다르게 적힌 경우
+  const sr = F.raw(); const k = sr.dims.src.push('신규고객확대-실적구분') - 1; sr.f.pno.forEach((p, i) => { if (sr.dims.pno[p] === '900002' && sr.dims.pr[sr.f.pr[i]] === '비즈보드') sr.f.src[i] = k; });
+  assert.equal(one(build({ X: A.indexRaw(C.prepare(sr)) }), '900002', '카카오').via, 'pno');
+});
+test('타겟팅: 같은 기획전 · 그룹 → 같은 이름 그룹 → 네임리스트 순서로 붙이고 요약에도 넣는다', () => {
+  const w = { from: '2026-12-21', to: '2026-12-27' }, x = o => ({ src: '거래액확대', media: '카카오', product: '비즈보드', pno: '900001', camp: '', grp: '', text: '', opt: '전환_구매', ...w, ...o });
+  const mix = { rows: [x({ grp: '가을여성(ADID)', text: '지난주', from: '2026-12-14', to: '2026-12-20' }), x({ grp: '가을여성(ADID)', text: '이번주' }), x({ media: '인스타', product: '이미지', text: '연령 25-54' }), x({ src: 'E영업', pno: '900003', product: '디스플레이', text: '여성' }), x({ src: 'E영업', pno: '900003', product: '디스플레이', text: '잡화' }), x({ pno: '900070', grp: '골프(ADID)_2', text: '골프 구매' })], names: [{ grp: '브랜드ACC(ADID)', text: '잡화 1년' }] };
+  const T = build({ mix }), g = (p, n) => (T.scope.find(r => r.product === p && r.pno === n[0] && r.grp.startsWith(n[1])) || {}).tgt;
+  assert.equal(g('비즈보드', ['900001', '가을']).text, '이번주'); assert.equal(g('이미지', ['900001', '가을']).text, '연령 25-54'); assert.equal(g('비즈보드', ['900002', '골프']).text, '골프 구매');
+  assert.equal(g('디스플레이', ['900003', '브랜드ACC']).text, '잡화 1년'); assert.equal(g('디스플레이', ['900003', '브랜드여성']).text, '여성 또는 잡화');
+  assert.match(A.prompt(T), /그룹별 타겟팅[^#]*K03[^|]*\|이번주\|전환_구매/); assert.ok(!A.prompt(build()).includes('그룹별 타겟팅'));
+  assert.equal(A.mergeStore({ mix: { ts: 1 } }, { mix: { ts: 2 } }).mix.ts, 2);
+});
+test('전체 지표 합계는 기간별 광고비와 맞는다', () => {
+  const T = build(), r = T.scope.find(x => x.id === 'K03');
+  assert.equal(A.sums(T, r.idx, 'd1').cost, r.t1.cost); assert.equal(A.sums(T, r.idx, 'd7').cost, r.t7.cost); assert.equal(A.sums(T, r.idx, 'p7').cost, r.p7.cost); assert.equal(A.sums(T, r.idx, 'all').imp, r.all.imp);
 });

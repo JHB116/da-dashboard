@@ -41,7 +41,7 @@ def test_fetch_picks_week_tab_and_reads_cells():
 def test_tab_over_new_year_and_missing():
     assert bs.pick_tab(['1221주차', '1228주차', '0104주차'], dt.date(2027, 1, 2)) == '1228주차'
     assert bs.pick_tab(['1221주차'], dt.date(2026, 12, 28)) is None
-    with pytest.raises(bs.SheetError, match='주차 탭'):
+    with pytest.raises(bs.SheetError, match='1228주차'):
         bs.fetch(LINK, '2026-12-30', transport=lambda u, t: book())
 
 
@@ -55,3 +55,16 @@ def test_errors_are_explained():
     for bad in ('https://example.com/spreadsheets/d/' + 'x' * 44, 'file:///etc/passwd', ''):
         with pytest.raises(bs.SheetError, match='링크'):
             bs.fetch(bad, '2026-12-22', transport=lambda u, t: pytest.fail('요청하면 안 됨'))
+
+
+def test_default_link():
+    class Missing:
+        def get(self, k):
+            raise FileNotFoundError
+    assert bs.default_link({'BUDGET_SHEET_URL': f' {LINK} '}) == LINK and bs.default_link({}) == '' and bs.default_link(Missing()) == ''
+
+
+def test_tab_ignores_last_year():
+    names = ['1221주차', '1214주차', '시트54', '0601주차(수정)', '0601주차', '1229주차', '1222주차']      # 뒤의 둘은 작년
+    assert [bs.pick_tab(names, dt.date(2026, 12, d)) for d in (21, 22, 27, 29)] == ['1221주차'] * 3 + [None]
+    assert bs.pick_tab(names, dt.date(2026, 6, 3)) == '0601주차(수정)'

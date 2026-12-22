@@ -2,11 +2,14 @@
  * 브라우저: window.DaSales / Node: require('./sales.js')
  * 데이터는 sales.py 가 만든 정산일 × 상품 × AF코드 × 매장유형그룹 합산. 실적(row)과 따로 저장한다.
  *  - 순거래액 = 판매 거래액 − 반품 · 취소 거래액. 반품은 '반품이 정산된 날' 기준이라 같은 기간 판매분의 반품만은 아니다
+ *  - 금액은 부가세 제외. 판매 리스트는 부가세 포함 금액이라 1.1 로 나눈다(prepare). 저장된 데이터는 원래 금액 그대로
+ *  - DA 범위의 순거래액 · 판매 거래액 = DA 로데이터의 순결제거래액 · 총결제거래액 (LF몰 매장만, LF몰스토어 제외)
  *  - 자사 상품코드(11자리 · XX 없음)는 뒤 2자리가 컬러 → 앞 9자리로 묶는다. 입점(XX 포함) 코드는 컬러를 알 수 없어 그대로 둔다
  */
 (function (root) {
   'use strict';
   const C = root.DaCalc || (typeof require !== 'undefined' ? require('./calc.js') : null);
+  const VAT = 1.1, WON = ['sg', 'sl', 'sp', 'rg'];     // 부가세 포함 → 제외
   const KEEP_DAYS = 92;                              // sales.py KEEP_DAYS 와 같다
   const METS = ['sg', 'sq', 'sl', 'sp', 'rg', 'rq'];
   const MASTER = ['n', 'b', 'c1', 'c2', 'c3', 'st'];
@@ -15,19 +18,26 @@
   const RISE = { days: 7, minDays: 3, times: 2, qty: 3, qtyDA: 2 };      // 급상승: 직전 7일 하루 평균의 2배 이상, 하루 3개(DA 2개) 이상
   const RET_MIN = 5;                                 // 반품률 순 정렬은 판매 5개 이상만
 
-  // AF코드 이름 → DA 매체. 화면의 'DA 외 매체' 기준과 같이 페이코 · 토스 · 크리테오 · RTB하우스 · 검색광고는 DA 로 보지 않는다
+  // AF코드 이름 → DA 매체(DA 로데이터의 매체와 같다). 페이코 · 토스 · 크리테오 · RTB하우스 · 네이버/다음 검색 · 쇼핑 광고는 DA 로 보지 않는다
   const afName = s => String(s || '').replace(/^\[[^\]]*\]\s*/, '');
   function media(name) {
-    const n = afName(name).replace(/\s+/g, '').replace(/^[MW](?=[가-힣])/, '');
-    if (/^카카오(비즈보드|모먼트)/.test(n)) return '카카오';
+    const raw = afName(name).replace(/[\s_]+/g, ''), n = raw.replace(/^[MW](?=[가-힣])/, '');
+    if (/^카카오(톡?비즈보드|모먼트|채널검색광고)/.test(n) || /^[MW]다음/.test(raw)) return '카카오';      // M · W 가 붙은 다음 = 쇼핑박스. '다음(상품)' 은 쇼핑 검색
     if (/^네이버GFA/i.test(n)) return '네이버';
     if (/^(인스타그램|페이스북)/.test(n)) return '인스타그램';
-    return '';
+    const etc = /^(버즈빌|당근마켓|유튜브|캐시슬라이드)/.exec(n);
+    return etc ? etc[1] : '';
   }
+  const isDA = scope => scope === 'DA' || MEDIA.includes(scope);
+  // 범위(전체 · LF몰 · DA · 매체)에 드는 AF코드 · 매장. DA 는 로데이터처럼 LF몰 매장만
+  const inAf = (scope, m) => (scope === 'DA' ? !!m : MEDIA.includes(scope) ? m === scope : true);
+  const inCh = (scope, c) => (scope === 'mall' || isDA(scope) ? c === 'LF몰' : true);
   const styleKey = code => (code.length === 11 && !code.includes('XX') ? code.slice(0, 9) : code);
 
   function prepare(sec) {
     if (!sec || !sec.dates || !sec.dates.length) return null;
+    sec = { ...sec, f: { ...sec.f } };
+    for (const k of WON) sec.f[k] = sec.f[k].map(v => v / VAT);
     return { sec, dn: sec.dates.map(C.dnum), byNum: new Map(sec.dates.map((d, i) => [C.dnum(d), i])), md: sec.af.n.map(media), last: C.dnum(sec.dates[sec.dates.length - 1]), first: C.dnum(sec.dates[0]), cats: [...new Set(sec.prod.c1)].filter(Boolean).sort() };
   }
   // 기간: '1' · '7' · '28' = 마지막 날에서 끝나는 N일, 'cu' = 직접 지정
@@ -46,8 +56,8 @@
   // o = {scope, by: 'prod'|'b'|'c1', merge, st, cat} → Map(이름 → 합계)
   function aggregate(X, ix, o) {
     const { f, prod, ch } = X.sec, on = new Set(ix), out = new Map(), n = f.d.length;
-    const chOk = ch.map(c => o.scope !== 'mall' || c === 'LF몰');
-    const afOk = X.md.map(m => (o.scope === 'DA' ? !!m : MEDIA.includes(o.scope) ? m === o.scope : true));
+    const chOk = ch.map(c => inCh(o.scope, c));
+    const afOk = X.md.map(m => inAf(o.scope, m));
     const key = o.by === 'b' || o.by === 'c1' ? prod[o.by] : o.merge ? prod.p.map(styleKey) : prod.p;
     const pOk = prod.p.map((_, i) => (!o.st || prod.st[i] === o.st) && (!o.cat || prod.c1[i] === o.cat));
     for (let i = 0; i < n; i++) {
@@ -87,7 +97,7 @@
   function rising(X, end, o) {
     const base = pick(X, end - RISE.days, end - 1), day = pick(X, end, end);
     if (base.ix.length < RISE.minDays || !day.ix.length) return { ok: false, days: base.ix.length, list: [] };
-    const cur = aggregate(X, day.ix, o), prv = aggregate(X, base.ix, o), min = o.scope === 'DA' || MEDIA.includes(o.scope) ? RISE.qtyDA : RISE.qty, list = [];
+    const cur = aggregate(X, day.ix, o), prv = aggregate(X, base.ix, o), min = isDA(o.scope) ? RISE.qtyDA : RISE.qty, list = [];
     for (const t of cur.values()) {
       const p = prv.get(t.k), avg = p ? p.sg / base.ix.length : 0, avgQ = p ? p.sq / base.ix.length : 0;
       if (t.sq < min || t.sq < RISE.times * avgQ || t.sg <= avg) continue;
@@ -101,8 +111,7 @@
     const add = (M, k, i) => { let t = M.get(k); if (!t) M.set(k, t = { k, sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 }); for (const m of METS) t[m] += f[m][i]; };
     for (let i = 0; i < f.d.length; i++) {
       if (!ps.has(f.p[i]) || !on.has(f.d[i])) continue;
-      const m = X.md[f.a[i]];
-      if (o.scope === 'mall' ? ch[f.c[i]] !== 'LF몰' : o.scope === 'DA' ? !m : MEDIA.includes(o.scope) ? m !== o.scope : false) continue;
+      if (!inAf(o.scope, X.md[f.a[i]]) || !inCh(o.scope, ch[f.c[i]])) continue;
       add(P, f.p[i], i); add(A, f.a[i], i);
     }
     const out = (M, fn) => [...M.values()].map(t => ({ ...done(t), ...fn(t.k) })).sort((a, b) => b.g - a.g);

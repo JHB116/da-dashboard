@@ -809,6 +809,7 @@ def main(argv=None):
     if a.targets:
         import targets as tgm
         tg = tgm.parse_targets(a.targets.read_bytes(), a.targets.name)
+        tg['at'] = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
         log(f'[목표] {a.targets.name}: 월 {tgm.count(tg)[0]}건 · 주 {tgm.count(tg)[1]}건')
 
     use_folder = a.row is None and a.y24 is None and not a.targets
