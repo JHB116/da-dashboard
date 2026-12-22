@@ -103,8 +103,12 @@ test('카테고리 실적: 전년 · 전월 비교, 판정, 월별 추이, 늘�
   assert.deepEqual([r.k, r.cur.g, r.yoy.g, r.mom.g].map(v => (typeof v === 'number' ? Math.round(v) : v)), ['여성의류', 3000, 2000, 4000]);
   assert.deepEqual([S.rate(r.cur.g, r.yoy.g), S.rate(r.cur.g, r.mom.g)].map(Math.round), [50, -25]); assert.equal(r.wow, undefined);
   assert.deepEqual([[50, 1], [-10, 1], [1, 1], [50, 0.001], [null, 1]].map(a => S.verdict(...a)), ['상승', '하락', '보합', '', '']); assert.equal(S.rate(5, -3), null);
-  const T = S.trend(X, { scope: 'all' }, 'c1'); assert.deepEqual(T.ms.map(m => m.ym), ['2025-12', '2026-11', '2026-12']);
-  assert.deepEqual([T.all.p[0], Math.round(T.all.p[2].g), Math.round(T.all.c[2].g)], [null, 2000, 3000]);
+  const per = ['2025-12', '2026-11', '2026-12'].map(ym => { const r = S.month(X, ym), y = S.compare(X, r, 'yoy'); return { ix: r.ix, y: y.ok ? y.ix : null }; });
+  const T = S.trend(X, { scope: 'all' }, 'c1', per); assert.deepEqual([T.all.p[0], T.all.p[1], Math.round(T.all.p[2].g), Math.round(T.all.c[2].g)], [null, null, 2000, 3000]);      // 전년 = 364일 전 같은 요일
+  // 일평균은 날짜 수로 나눈다 (비율은 그대로)
+  const v = S.perf(X, { scope: 'all', avg: true }, 'c1', { cur: R.ix, yoy: Y.ix, mom: M.ix }).rows[0]; assert.deepEqual([v.cur.g, v.yoy.g, v.mom.g, v.cur.rr].map(Math.round), [150, 100, 200, 0]);
+  assert.equal(Math.round(S.trend(X, { scope: 'all', avg: true }, 'c1', per).all.c[1].g), 200);
+  assert.equal(Math.round(S.total(S.aggregate(X, R.ix, { scope: 'all', by: 'c1', avg: true })).g), 150); assert.equal(Math.round(S.total(S.aggregate(S.prepare(H.mon), S.month(S.prepare(H.mon), '2026-12').ix, { scope: 'all', by: 'c1', avg: true })).g), 150);
   const row = (k, g) => [k, { k, ps: new Set([0]), sg: g, sq: 1, sl: 0, sp: 0, rg: 0, rq: 0 }], a = new Map([row('A', 10), row('B', 5)]), b = new Map([row('A', 4), row('C', 9)]);
   assert.deepEqual(S.movers(a, b, 'g').map(x => [x.k, x.up]), [['A', 6], ['B', 5], ['C', -9]]); assert.deepEqual(S.movers(a, b, 'g', true).map(x => x.k), ['A']);
 });
