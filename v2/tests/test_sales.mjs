@@ -92,3 +92,19 @@ test('나눠 보기: 정상 · 이월은 판매 당시 구분, 카테고리는 �
   assert.equal(g(S.aggregate(X, [0, 1], { ...oo, cat: '여성의류', c2: '코트', st: '이월' })), 70);
   assert.deepEqual([S.dims({}, 'c1', 'st'), S.dims({ cat: 'a' }, 'c1', 'st'), S.dims({ cat: 'a', c2: 'b' }, 'c1', 'st'), S.dims({}, 'st', 'c2'), S.dims({}, 'c1', 'c2')], [['c1', 'st'], ['c2', 'st'], ['st'], ['st', 'c2'], ['c1']]);
 });
+
+test('카테고리 실적: 전년 · 전월 비교, 판정, 월별 추이, 늘고 준 상품', () => {
+  const pad = n => String(n).padStart(2, '0'), mk = (ym, n, amt) => sec(Array.from({ length: n }, (_, i) => [`${ym}-${pad(i + 1)}`, BK, i % 2 ? KB : LF, amt, 1]));
+  const tag = (s, c1) => { s.prod.c1 = s.prod.c1.map(() => c1); s.prod.c2 = s.prod.c2.map(() => '코트'); s.prod.st = s.prod.st.map(() => '정상'); return s; };
+  let H = null; for (const [ym, n, a] of [['2025-12', 31, 100], ['2026-11', 30, 200], ['2026-12', 20, 150]]) H = S.roll(H, tag(mk(ym, n, a), '여성의류'));
+  const X = S.prepare(H.cat), R = S.month(X, '2026-12'), Y = S.compareMonth(X, '2026-12', 'yoy'), M = S.compareMonth(X, '2026-12', 'prev');
+  assert.deepEqual([Y.ok, M.ok, Y.ix.length, M.ix.length], [true, true, 20, 20]);                 // 몰 전체도 진행 중인 달을 같은 날짜까지 비교
+  const P = S.perf(X, { scope: 'all' }, 'c1', { cur: R.ix, yoy: Y.ix, mom: M.ix, wow: null }), r = P.rows[0];
+  assert.deepEqual([r.k, r.cur.g, r.yoy.g, r.mom.g].map(v => (typeof v === 'number' ? Math.round(v) : v)), ['여성의류', 3000, 2000, 4000]);
+  assert.deepEqual([S.rate(r.cur.g, r.yoy.g), S.rate(r.cur.g, r.mom.g)].map(Math.round), [50, -25]); assert.equal(r.wow, undefined);
+  assert.equal(S.verdict(50, -25, 1), '둔화'); assert.equal(S.verdict(-10, 5, 1), '회복'); assert.equal(S.verdict(-10, 1, 1), '하락'); assert.equal(S.verdict(1, 1, 1), '보합'); assert.equal(S.verdict(50, 50, 0.001), ''); assert.equal(S.rate(5, -3), null);
+  const T = S.trend(X, { scope: 'all' }, 'c1'); assert.deepEqual(T.ms.map(m => m.ym), ['2025-12', '2026-11', '2026-12']);
+  assert.deepEqual([T.all.p[0], Math.round(T.all.p[2].g), Math.round(T.all.c[2].g)], [null, 2000, 3000]);
+  const row = (k, g) => [k, { k, ps: new Set([0]), sg: g, sq: 1, sl: 0, sp: 0, rg: 0, rq: 0 }], a = new Map([row('A', 10), row('B', 5)]), b = new Map([row('A', 4), row('C', 9)]);
+  assert.deepEqual(S.movers(a, b, 'g').map(x => [x.k, x.up]), [['A', 6], ['B', 5], ['C', -9]]); assert.deepEqual(S.movers(a, b, 'g', true).map(x => x.k), ['A']);
+});

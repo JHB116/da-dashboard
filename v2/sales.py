@@ -23,6 +23,7 @@ DA_DAYS = 800                    # DA 일별 보관 (전년 비교까지)
 MONTH_TOP = 5000                 # 월별 상품 합계에서 이름을 남기는 상품 수
 REST, REST_NAME = '~', '그 외 상품'
 DA_CH = 'LF몰'                   # DA 로데이터와 같이 LF몰 매장만
+OTHER_CH = '그 밖'                     # 카테고리 일별은 매장을 LF몰 / 그 밖 둘로만 나눈다
 FULL_SHEET = 1_000_000           # 이보다 긴 시트는 다음 시트로 이어진 것으로 본다(엑셀 한 시트 한도 1,048,576행)
 CACHE_MIN = 20_000_000           # 이보다 큰 파일은 합산 결과를 저장해 둔다
 KEY_COL = '주문상세번호'          # DA 로데이터와 가려내는 컬럼
@@ -184,6 +185,12 @@ def _month(df: pd.DataFrame) -> pd.DataFrame:
     return m.groupby(['m', 's', 'st', 'c'])[METS].sum().reset_index().merge(best, on=['m', 's', 'st'])
 
 
+def _cat(df: pd.DataFrame) -> pd.DataFrame:
+    """일 × 대카테고리 × 중카테고리 × 구분 × (LF몰 / 그 밖의 매장) — 상품 이름 없이 합계만. 몰 전체도 2년치를 날짜로 비교할 수 있게"""
+    c = df.assign(c=df['c'].where(df['c'] == DA_CH, OTHER_CH)).groupby(['date', 'c1', 'c2', 'st', 'c'])[METS].sum().reset_index()
+    return c.assign(p=REST + c['c1'] + '|' + c['c2'], n='', b='', c3='', a='', an='', ag='')
+
+
 def _part(path: Path, drop=()) -> dict:
     df = prep(read(path), path.name)
     if len(drop):
@@ -195,7 +202,7 @@ def _part(path: Path, drop=()) -> dict:
     keys = ['date', 'p', 'st', 'a', 'c']
     day = df.groupby(keys, sort=True).agg({**{k: 'sum' for k in METS}, **{k: 'last' for k in [*MASTER, 'an', 'ag'] if k != 'st'}}).reset_index()
     da = day['a'].map(day.drop_duplicates('a').set_index('a')['an'].map(is_da))
-    return {'dates': sorted(df['date'].unique()), 'da': day[da.astype(bool) & (day['c'] == DA_CH)], 'mon': _month(df), 'day': day}
+    return {'dates': sorted(df['date'].unique()), 'da': day[da.astype(bool) & (day['c'] == DA_CH)], 'mon': _month(df), 'cat': _cat(day), 'day': day}
 
 
 def _cache_file(path: Path) -> Path:
@@ -221,7 +228,7 @@ def _load(path: Path, use_cache: bool, cut) -> dict:
         x['day'] = x['day'][x['day']['date'] > cut]
     if c is not None:
         c.parent.mkdir(parents=True, exist_ok=True)
-        for k in ('day', 'da', 'mon'):
+        for k in ('day', 'da', 'mon', 'cat'):
             x[k] = x[k].astype({t: 'category' for t in [*MASTER, 'an', 'ag', 'a', 'p', 's', 'c'] if t in x[k]})
         tmp = c.with_suffix('.tmp')
         pd.to_pickle(x, tmp)
@@ -251,6 +258,7 @@ def _history(parts: list, files: list) -> dict:
     dates = [d for d in dates if d > old]
     da = _plain([x['da'] for x in parts])
     mon = _plain([x['mon'] for x in parts])
+    cat = _plain([x['cat'] for x in parts])
     days = pd.Series(dates).dt.to_period('M').value_counts()
     months = [p for p in sorted(days.index)]
     out = []
@@ -262,7 +270,7 @@ def _history(parts: list, files: list) -> dict:
         out.append(fold(g).assign(date=p.start_time, a='', an='', ag=''))
     sec = encode(pd.concat(out, ignore_index=True).rename(columns={'s': 'p'}), files, [p.start_time for p in months])
     sec['days'] = [int(days[p]) for p in months]
-    return {'v': VERSION, 'da': encode(da[da['date'] > old], files, dates), 'mon': sec}
+    return {'v': VERSION, 'da': encode(da[da['date'] > old], files, dates), 'cat': encode(cat[cat['date'] > old], files, dates), 'mon': sec}
 
 
 def _yymm(path: Path) -> str:

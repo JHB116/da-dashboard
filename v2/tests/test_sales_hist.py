@@ -73,6 +73,8 @@ def test_folder_to_sections(three, capsys):
     assert (mon['dates'], mon['days']) == (['2025-12-01', '2026-08-01', '2026-11-01', '2026-12-01'], [31, 31, 30, 20])
     for i, ym in enumerate(sorted(R)):
         assert secnet(mon, lambda j: mon['f']['d'][j] == i) == net(R[ym])
+    cat = o['salesHist']['cat']
+    assert secnet(cat) == net(every) and len(cat['dates']) == 112 and set(cat['ch']) == {'LF몰', '그 밖'}
     is_da = lambda r: r['AF코드'] in ('DK1', 'DN1') and r['매장유형그룹명'] == 'LF몰'
     assert secnet(da) == net(every, is_da) and da['dates'][0] == '2025-12-01' and len(da['dates']) == 112
     assert bd.backup_name(bd.sales_payload(s, o['salesHist'])) == 'DA대시보드_판매누적_20261220.json.gz'
@@ -153,9 +155,10 @@ def test_js_rolls_same_history(tmp_path, monkeypatch, top):
     p = save(tmp_path, 'x.xlsx', month_rows('2026-10', 400, name='{code}') + month_rows('2026-11', 200, name='{code}'), 1)
     monkeypatch.setattr(sales, 'MONTH_TOP', top)
     o = sales.build_all([p])
-    j = js(f'process.stdout.write(JSON.stringify({{da:S.daOf(D),mon:S.monOf(D,{top})}}))', o['sales'])
+    j = js(f'process.stdout.write(JSON.stringify({{da:S.daOf(D),cat:S.catOf(D),mon:S.monOf(D,{top})}}))', o['sales'])
     h = o['salesHist']
     assert table(j['mon']) == table(h['mon']) and j['mon']['days'] == h['mon']['days']
+    assert table(j['cat']) == table(h['cat'])
     assert table(j['da']) == table(h['da']) and j['da']['dates'] == h['da']['dates']
 
 
