@@ -1,0 +1,63 @@
+// node --test tests/test_sales.mjs — 판매상품 계산 테스트 (가짜 데이터)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const S = createRequire(import.meta.url)('../sales.js');
+
+// 금액은 부가세 제외로 적고, 데이터에는 판매 리스트처럼 부가세 포함(×1.1)으로 넣는다
+const vat = v => Math.round(v * 11) / 10, near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
+// rows: [날짜, 상품코드, AF이름, 판매금액, 판매수량, 반품금액, 반품수량, 매장]
+function sec(rows, name = c => c) {
+  const u = i => [...new Set(rows.map(r => r[i]))].sort(), D = u(0), P = u(1), A = u(2), H = [...new Set(rows.map(r => r[7] || 'LF몰'))];
+  return { v: 1, files: ['x'], dates: D, prod: { p: P, n: P.map(name), b: P.map(p => p.slice(0, 2)), c1: P.map(() => '여성의류'), c2: P.map(() => ''), c3: P.map(() => ''), st: P.map(p => (p.includes('XX') ? '입점' : '정상')) },
+    af: { a: A.map((_, i) => 'A' + i + A[i].length), n: A, g: A.map(() => '') }, ch: H,
+    f: { d: rows.map(r => D.indexOf(r[0])), p: rows.map(r => P.indexOf(r[1])), a: rows.map(r => A.indexOf(r[2])), c: rows.map(r => H.indexOf(r[7] || 'LF몰')),
+      sg: rows.map(r => vat(r[3])), sq: rows.map(r => r[4]), sl: rows.map(r => vat(r[3] * 2)), sp: rows.map(r => vat(r[3])), rg: rows.map(r => vat(r[5] || 0)), rq: rows.map(r => r[6] || 0) } };
+}
+const BK = 'AAAA6D001BK', W2 = 'AAAA6D001W2', X1 = 'BBBBXX00001', X2 = 'BBBBXX00002', KB = '[D] M카카오비즈보드_가짜_1', LF = '[LGF] LF몰';
+const o = { scope: 'all', by: 'prod', merge: true };
+
+test('DA 매체 판정', () => {
+  assert.deepEqual(['[D] M카카오비즈보드_a', '[D] M카카오모먼트_a', '[D] M네이버GFA_a', '[D] M인스타그램_a'].map(S.media), ['카카오', '카카오', '네이버', '인스타그램']);
+  assert.deepEqual(['[D] M카카오채널검색광고_첫구매', '[D] W다음_몰명', '[D] M_네이버_GFA_a', '[D] M버즈빌_a'].map(S.media), ['카카오', '카카오', '네이버', '버즈빌']);
+  for (const n of ['[D] 다음(상품)', '[D] M페이코_a', '[D] M토스페이_a', '[7000] 네이버M(상품)', '[B] M네이버브랜드검색_a', '[D] DD인스타테스트', '[K] M카카오톡채널_a']) assert.equal(S.media(n), '');
+});
+test('컬러 합치기 · 순거래액 · 범위', () => {
+  const X = S.prepare(sec([['2026-12-20', BK, LF, 100, 1, 0, 0], ['2026-12-20', W2, KB, 200, 2, 50, 1], ['2026-12-20', X1, LF, 120, 1, 0, 0, '제휴몰'], ['2026-12-20', X2, LF, 30, 1]])), R = S.range(X, '1');
+  const L = S.rank(S.aggregate(X, R.ix, o), null, 'g');
+  assert.deepEqual(L.map(r => [r.k, Math.round(r.g), r.q]), [['AAAA6D001', 250, 2], [X1, 120, 1], [X2, 30, 1]]);
+  assert.equal(S.info(X, L[0]).code, W2);
+  assert.equal(S.aggregate(X, R.ix, { ...o, merge: false }).size, 4);
+  assert.equal(S.total(S.aggregate(X, R.ix, { ...o, scope: 'DA' })).g.toFixed(6), '150.000000');
+  assert.equal(S.total(S.aggregate(X, R.ix, { ...o, scope: 'mall' })).g.toFixed(6), '280.000000');
+  assert.equal(S.total(S.aggregate(X, R.ix, { ...o, st: '입점' })).g.toFixed(6), '150.000000');
+  assert.deepEqual(S.detail(X, R.ix, { ...o, scope: 'DA' }, L[0].ps).prods.map(p => p.code), [W2]);
+});
+test('비교: 짝 날짜가 모두 있을 때만 · 순위 변동 · 신규', () => {
+  const X = S.prepare(sec([['2026-12-19', X1, LF, 100, 1], ['2026-12-19', BK, LF, 90, 1], ['2026-12-20', BK, LF, 200, 1], ['2026-12-20', X1, LF, 50, 1], ['2026-12-20', X2, LF, 10, 1]]));
+  const R = S.range(X, '1'), P = S.compare(X, R, 'prev');
+  assert.ok(P.ok); assert.ok(!S.compare(X, R, 'week').ok); assert.ok(!S.compare(X, S.range(X, '7'), 'prev').ok);
+  assert.deepEqual(S.rank(S.aggregate(X, R.ix, o), S.aggregate(X, P.ix, o), 'g').map(r => [r.rank, r.pr, Math.round(r.up)]), [[1, 2, 110], [2, 1, -50], [3, null, 10]]);
+});
+test('급상승: 직전 평균의 2배 · 최소 수량 · 날짜 부족', () => {
+  const day = n => `2026-12-${n}`, base = [14, 15, 16, 17, 18, 19].flatMap(n => [[day(n), BK, LF, 100, 2], [day(n), X1, LF, 100, 2]]);
+  const X = S.prepare(sec([...base, [day(20), BK, LF, 300, 4], [day(20), X1, LF, 150, 3], [day(20), X2, LF, 500, 2]])), U = S.rising(X, X.last, o);
+  assert.equal(U.days, 6); assert.deepEqual(U.list.map(t => [t.k, t.x]), [['AAAA6D001', 2]]);
+  assert.equal(S.rising(X, X.first + 2, o).ok, false);
+});
+test('합치기: 같은 날짜는 새 파일 · 92일 · 이름은 최근 것', () => {
+  const B = sec([['2026-09-01', X2, LF, 7, 1], ['2026-12-18', BK, LF, 1, 1], ['2026-12-19', BK, KB, 2, 1]], () => '옛 이름'), A = sec([['2026-12-19', BK, LF, 5, 1], ['2026-12-20', X1, LF, 6, 1]], () => '새 이름');
+  const M = S.merge(B, A), X = S.prepare(M);
+  assert.deepEqual(M.dates, ['2026-12-18', '2026-12-19', '2026-12-20']);
+  assert.equal(S.total(S.aggregate(X, [0, 1, 2], o)).g.toFixed(6), '12.000000');
+  assert.deepEqual(M.prod.n, ['새 이름', '새 이름']); assert.deepEqual(M.prod.p, [BK, X1]);
+  assert.deepEqual(S.merge(M, M).f, M.f);
+  assert.equal(S.merge(A, sec([['2026-12-10', BK, LF, 1, 1]], () => '옛 이름')).prod.n[0], '새 이름');      // 과거 파일을 나중에 넣어도 이름은 최근 것
+});
+test('부가세 제외 · DA 는 LF몰 매장만 (DA 로데이터와 같은 기준) · 저장 데이터는 그대로', () => {
+  const D = sec([['2026-12-20', BK, KB, 1000, 1, 300, 1], ['2026-12-20', W2, KB, 500, 1, 0, 0, 'LF몰스토어']]), X = S.prepare(D), t = c => S.total(S.aggregate(X, [0], { ...o, scope: c }));
+  assert.deepEqual(D.f.sg, [1100, 550]);
+  for (const c of ['DA', '카카오', 'mall']) { near(t(c).sg, 1000); near(t(c).g, 700); }
+  near(t('all').g, 1200); near(t('all').dc, 0.5);
+  assert.deepEqual(S.detail(X, [0], { ...o, scope: '카카오' }, new Set([0, 1])).prods.map(p => p.code), [BK]);
+});
