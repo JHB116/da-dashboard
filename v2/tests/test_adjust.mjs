@@ -291,9 +291,9 @@ test('같은 기획전의 여성 · ACC: 로우 이름으로 가르고, 못 가�
 });
 
 test('시트는 여성 · ACC뿐인데 로우에 통합 · 골프 · 키즈 그룹이 더 있으면 옆 행에 더하지 않고 따로 보여 준다', () => {
-  for (const src of ['E영업/광고주직접정산', '거래액확대-실적구분']) {
+  for (const [src, sub] of [['E영업/광고주직접정산', '패밀리세일'], ['거래액확대-실적구분', '패밀리세일'], ['E영업/광고주직접정산', '']]) {      // sub 가 비면 하위캠페인명은 (여성) 그대로
     const w = F.raw(), add = (k, v) => { let i = w.dims[k].indexOf(v); if (i < 0) i = w.dims[k].push(v) - 1; return i; }, nm = t => `M카카오모먼트_패밀리세일(${t})_1`;
-    const a = w.dims.afn.indexOf('브랜드여성(ADID)'), pr = w.dims.pr.indexOf('모먼트'), n = w.n; w.dims.afn = w.dims.afn.map(v => ({ '브랜드여성(ADID)': nm('여성/ADID'), '브랜드ACC(ADID)': nm('ACC/ADID') }[v] || v)); w.dims.sub = w.dims.sub.map(v => (/^패밀리세일/.test(v) ? '패밀리세일' : v)); w.dims.src = w.dims.src.map(v => (/^E영업/.test(v) ? src : v));
+    const a = w.dims.afn.indexOf('브랜드여성(ADID)'), pr = w.dims.pr.indexOf('모먼트'), n = w.n; w.dims.afn = w.dims.afn.map(v => ({ '브랜드여성(ADID)': nm('여성/ADID'), '브랜드ACC(ADID)': nm('ACC/ADID') }[v] || v)); if (sub) w.dims.sub = w.dims.sub.map(v => (/^패밀리세일/.test(v) ? sub : v)); w.dims.src = w.dims.src.map(v => (/^E영업/.test(v) ? src : v));
     for (let i = 0; i < n; i++) if (w.f.afn[i] === a && w.f.pr[i] === pr) for (const [t, c, s] of [['통합/관심사', 40000, '신규고객확대'], ['골프/ADID', 25000, src], ['키즈/ADID', 15000, src]]) { for (const k in w.f) w.f[k].push(w.f[k][i]); const j = w.f.d.length - 1; w.f.afn[j] = add('afn', nm(t)); w.f.src[j] = add('src', s); w.f.cost[j] = c; }
     w.n = w.f.d.length; const T = build({ X: A.indexRaw(C.prepare(w)) }), g = id => T.scope.find(r => r.id === id), ex = T.linked.extra.filter(x => x.sib && x.product === '디스플레이');
     assert.deepEqual([g('K06').t1.cost, g('K07').t1.cost, g('K06').mates], [90000, 60000, null], src); assert.ok(!T.alerts.some(x => x.title === '과소진'));

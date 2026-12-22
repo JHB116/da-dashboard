@@ -187,7 +187,8 @@
     const tags = rs.map(igTag); if (!rs.length || tags.some(t => t.length < 2) || !rs[0].pno) return () => false;
     const { media, pno } = rs[0], F = ['afn', 'sub'], ok = v => tags.some(t => v.includes(t) || (v.length > 1 && t.includes(v))), pre = new Set(), seen = new Set();
     for (const [k, l] of X.by) { const q = k.split('|'); if (q[0] !== media || q[3] !== pno) continue; for (const i of l) for (const f of F) { const id = X.at(f, i), sk = f + id; if (seen.has(sk)) continue; seen.add(sk); const b = labelOf(X.lab[f][id] || ''); if (b && ok(b[1])) pre.add(f + b[0]); } }
-    return i => { const n = F.map(f => X.lab[f][X.at(f, i)] || ''); return !n.some(v => tags.some(t => igSame(sq(v).toLowerCase()).includes(t))) && F.some((f, j) => { const b = labelOf(n[j]); return b && pre.has(f + b[0]) && !ok(b[1]); }); };
+    // 소재 이름(afn)의 구분을 먼저 보고, 거기서 알 수 없을 때만 하위캠페인명을 본다
+    return i => { for (const f of F) { const v = X.lab[f][X.at(f, i)] || ''; if (tags.some(t => igSame(sq(v).toLowerCase()).includes(t))) return false; const b = labelOf(v); if (b && pre.has(f + b[0])) return true; } return false; };
   }
   // 시트 행 ↔ 로우: 매체 · 상품 · 비용출처 · 기획전번호. 같은 키의 행이 여럿이면 타겟 표기 · 하위캠페인명 · 그룹 이름으로 가른다
   function link(X, rows) {
