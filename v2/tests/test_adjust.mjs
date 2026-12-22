@@ -275,3 +275,17 @@ test('이번 주 시트에 없는 집행: 지난주부터 돌던 것과 새로 �
   // 로우가 지난주 일요일까지면 지난주 집행이 보이는 것이 당연하므로 알리지 않는다
   assert.ok(!build({ X: A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-20'))) }).alerts.some(a => a.title === '지난주 기획전이 아직 소진 중'));
 });
+
+test('같은 기획전의 여성 · ACC: 로우 이름으로 가르고, 못 가르면 합친 세팅과 견줘 과소진으로 잘못 알리지 않는다', () => {
+  const T = (women, acc, src) => { const w = F.raw(); w.dims.afn = w.dims.afn.map(v => ({ '브랜드여성(ADID)': women, '브랜드ACC(ADID)': acc }[v] || v)); w.dims.sub = w.dims.sub.map(v => (/^패밀리세일/.test(v) ? '브랜드시즌' : v)); if (src) w.dims.src = w.dims.src.map(v => (/^E영업/.test(v) ? src : v)); return build({ X: A.indexRaw(C.prepare(w)) }); };
+  const two = t => ['K06', 'K07'].map(id => t.scope.find(r => r.id === id));
+  // 로우 이름이 달라도 (여성) · (ACC = 잡화)로 가른다. 비용출처가 거래액확대로 적혀 있어도 같다
+  for (const [a, b, s] of [['시즌_여성(ADID)_1', '시즌_잡화(ADID)_1'], ['시즌_여성(ADID)_1', '시즌_ACC(ADID)_1', '거래액확대-실적구분'], ['M카카오모먼트_시즌_브랜드여성(ADID)_1', 'M카카오모먼트_시즌_브랜드ACC(ADID)_1', '거래액확대-실적구분']]) {
+    const t = T(a, b, s), [w, c] = two(t); assert.deepEqual([w.t1.cost, c.t1.cost], [90000, 60000], a); assert.equal(w.mates, null);
+  }
+  // 이름에 구분이 없으면 두 행 모두 합친 150,000원으로 보이지만 소진율은 합친 세팅 189,999원 기준
+  const t = T('시즌_A(ADID)', '시즌_B(ADID)'), [w, c] = two(t);
+  assert.deepEqual([w.t1.cost, c.t1.cost], [150000, 150000]); assert.deepEqual(w.mates.map(r => r.id), ['K06', 'K07']); assert.equal(Math.round(w.burn), 79); assert.equal(Math.round(c.burn), 79);
+  assert.ok(!w.sig.includes('과소진') && !t.alerts.some(a => a.title === '과소진')); assert.deepEqual(w.mixY.names.sort(), ['시즌_A(ADID)', '시즌_B(ADID)']); assert.match(A.prompt(t), /K06\+K07와 섞여 있음/);
+  assert.equal(t.caps.find(x => x.pno === '900003').spent, T('시즌_여성', '시즌_ACC').caps.find(x => x.pno === '900003').spent);
+});
