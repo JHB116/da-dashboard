@@ -62,20 +62,13 @@ def download(link, transport=_get, timeout=60):
 
 
 def pick_tab(names, day):
-    """'1221주차' 처럼 시작일이 적힌 탭 중 day 가 든 주(시작일부터 7일)의 탭"""
-    best = None
-    for n in names:
-        m = re.search(r'(?<!\d)(\d{2})(\d{2})\s*주차', n)
-        if not m:
-            continue
-        for y in (day.year, day.year - 1):
-            try:
-                gap = (day - dt.date(y, int(m.group(1)), int(m.group(2)))).days
-            except ValueError:
-                continue
-            if 0 <= gap < 7 and (best is None or gap < best[0]):
-                best = (gap, n)
-    return best[1] if best else None
+    """'1221주차' = 월요일이 12/21 인 주. day 가 든 주의 월요일과 이름이 같은 탭.
+
+    한 파일에 여러 해의 탭이 섞여 있어(작년 '1222주차' = 25/12/22 월) '가장 가까운 날짜'로 고르면 작년 탭이 잡힌다.
+    같은 이름이 둘이면 앞쪽(최근) 탭.
+    """
+    mon = day - dt.timedelta(days=day.weekday())
+    return next((n for n in names if re.search(rf'(?<!\d){mon:%m%d}\s*주차', n)), None)
 
 
 def _text(v):
@@ -98,7 +91,8 @@ def read_tab(body, day):
     try:
         tab = pick_tab(wb.sheetnames, day)
         if not tab:
-            raise SheetError(f"{day.month}/{day.day}이 든 주차 탭을 찾지 못했습니다. 탭 이름이 '1221주차'처럼 그 주 시작일로 되어 있어야 합니다. 최근 탭: {', '.join(wb.sheetnames[:5])}")
+            mon = day - dt.timedelta(days=day.weekday())
+            raise SheetError(f"{day.month}/{day.day}이 든 주의 탭 '{mon:%m%d}주차'를 찾지 못했습니다. 탭 이름이 그 주 월요일 날짜인지 확인해 주세요. 최근 탭: {', '.join(wb.sheetnames[:5])}")
         ws = wb[tab]
         ws.reset_dimensions()
         rows = [[_text(v) for v in r] for r in ws.iter_rows(values_only=True)]
