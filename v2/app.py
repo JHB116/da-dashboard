@@ -49,7 +49,9 @@ def page(stamp):
         if marker not in html:
             raise RuntimeError(f'dashboard.html 에서 {name} 를 넣을 자리를 찾지 못했습니다')
         html = html.replace(marker, f"<script>\n{(ROOT / name).read_text(encoding='utf-8')}\n</script>", 1)
-    return html
+    # 화면 버전(배포된 파일이 바뀐 때) — 새 버전이 떴는지 화면에서 알 수 있게
+    built = dt.datetime.fromtimestamp(max(stamp), dt.timezone(dt.timedelta(hours=9))).strftime('%m/%d %H:%M')
+    return html.replace('<script>', f"<script>window.DA_BUILD = '{built}';</script>\n<script>", 1)
 
 
 api_key, model = gm.load_config(st.secrets)
