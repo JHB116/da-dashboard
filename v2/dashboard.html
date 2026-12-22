@@ -589,7 +589,7 @@ function use(p) {
 function showEmpty(extra = '') {
   $id('main').innerHTML = `<div class="drop-empty"><h2>DA 광고 실적 대시보드</h2>
     <p>PC 에서 만든 <b>백업 파일(.json.gz)을 여기에 끌어다 놓거나 백업 파일 열기</b>로 고르면 이 브라우저에 저장됩니다. 다음부터는 새로 만든 백업만 넣으면 날짜 단위로 이어 붙습니다.</p>
-    <p class="hint">백업 만들기(대시보드 폴더): <b>★make_backup_24.bat</b> 에 24년 파일 끌어다 놓기(처음 한 번) · <b>★make_backup.bat</b> 에 25·26년 파일(매일) · <b>★make_targets.bat</b> 에 목표 파일(목표가 바뀔 때. 목표 엑셀은 여기에 바로 끌어다 놓아도 됩니다) · <b>★make_sales.bat</b> 에 판매 리스트(판매상품 화면) → 열린 backup 폴더의 최신 파일을 여기로. 원천은 PC 에서만 읽어 서버 메모리를 쓰지 않습니다.</p>${extra}
+    <p class="hint">백업 만들기(대시보드 폴더): <b>★make_backup_24.bat</b> 에 24년 파일 끌어다 놓기(처음 한 번) · <b>★make_backup.bat</b> 에 25·26년 파일(매일) · <b>★make_targets.bat</b> 에 목표 파일(목표가 바뀔 때. 목표 엑셀은 여기에 바로 끌어다 놓아도 됩니다) · <b>★make_sales.bat</b> 에 판매 리스트(판매상품 화면) · <b>★make_bench.bat</b> 에 일일보고서(전체 비교 화면의 광고 전체) → 열린 backup 폴더의 최신 파일을 여기로. 원천은 PC 에서만 읽어 서버 메모리를 쓰지 않습니다.</p>${extra}
     <p><button class="btn" type="button" onclick="document.getElementById('fileOpen').click()">백업 파일 열기</button></p></div>`;
 }
 
@@ -2357,6 +2357,13 @@ function benchData() {
     const s = C.daily(R, { bucket: 'TOTAL', where: {}, names: {} });
     fk = BN.prepare(BN.fake(R.dates, s));
   }
+  // 실제 광고 전체 + 가짜 몰: 가짜 몰이 실제 광고 전체보다 작아지지 않게 날짜마다 키운다(광고 외 = 몰 − 광고 가 음수가 되지 않게)
+  if (fk && real && real.ad) for (let i = 0; i < fk.dates.length; i++) {
+    const g = BN.sumPart(real, 'ad', [fk.dn[i]]);
+    if (!g) continue;
+    const k = Math.max(1, 2.5 * g.trev / (fk.mall.trev[i] || 1));
+    for (const m of BN.METS) if (m !== 'cost') fk.mall[m][i] = Math.max(fk.mall[m][i] * k, g[m] * 1.5);
+  }
   return (cache.BN = { ad: real && real.ad ? real : fk, mall: real && real.mall ? real : fk, fakeAd: !(real && real.ad), fakeMall: !(real && real.mall), real });
 }
 function renderBench(main) {
@@ -2385,7 +2392,7 @@ function renderBench(main) {
   // 1) 가짜 데이터 안내
   const fakeParts = [B.fakeAd && '광고 전체', B.fakeMall && 'LF몰 전체'].filter(Boolean);
   let h = fakeParts.length ? `<div class="card pad warn" style="margin-top:18px"><b>가짜 데이터로 보는 중 — ${fakeParts.join(' · ')}</b>
-    <div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용입니다. DA 선만 실제 DA 로데이터이고, ${fakeParts.join(' · ')} 숫자는 DA 규모에 맞춰 만든 임의 값이라 판정 · 비중을 업무에 쓰면 안 됩니다. 실제 데이터를 넣으면 그쪽부터 바뀝니다(아래 '넣을 데이터').</div></div>` : '';
+    <div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용입니다. ${B.fakeAd ? 'DA 선만 실제 DA 로데이터' : 'DA 선과 광고 전체는 실제 데이터'}이고, ${fakeParts.join(' · ')} 숫자는 DA 규모에 맞춰 만든 임의 값이라 판정 · 비중을 업무에 쓰면 안 됩니다. 실제 데이터를 넣으면 그쪽부터 바뀝니다(아래 '넣을 데이터').</div></div>` : '';
 
   // 2) 기준 기간 판정
   // 광고비 · ROAS 는 몰 전체에 없으므로 광고 선하고만 견준다
@@ -2445,10 +2452,22 @@ function renderBench(main) {
     <tbody>${rows.map(r => { const ps_ = lines.map(([ln]) => yoy(moneyK, r, ln)); return `<tr class="${r.p.key === at.key ? 'cur' : ''}"><td data-csv="${esc(r.p.label)}" title="${esc(r.p.range)}">${esc(r.p.label)}${r.p.partial ? ' <span class="hint">진행 중</span>' : ''}</td>${absCell(moneyK, r.cur.da)}${absCell(moneyK, r.cur.adAll)}${ok3(moneyK) ? absCell(moneyK, r.cur.mall) : ''}${sCell(shareOf(r.cur, shK, 'adAll'))}${sCell(shareOf(r.cur, shK, 'mall'))}
       ${ps_.map((v, i) => (ok3(moneyK) || i !== 2 ? pCell(v) : '')).join('')}${ps_.slice(1).map((v, i) => { if (!ok3(moneyK) && i === 1) return ''; const g = v == null || ps_[0] == null ? null : ps_[0] - v; return `<td data-csv="${g == null ? '' : +g.toFixed(2)}" class="${g == null || Math.abs(g) < BN.TH ? '' : g > 0 ? 'pos' : 'neg'}">${pp(g)}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div></section>`;
 
+  // 6) 넣을 데이터 — 일일보고서 DA 와 DA 로데이터가 같은 숫자인지(최근 28일 중 둘 다 있는 날짜, 비용출처 TOTAL · 필터 없음)
+  let chk = '';
+  if (!B.fakeAd) {
+    const sT = C.daily(R, { bucket: 'TOTAL', where: {}, names: {} }), last = R.dn[R.dn.length - 1];
+    const ix = []; for (let i = 0; i < R.dn.length; i++) if (R.dn[i] > last - 28 && sT.has[i] && B.ad.at.has(R.dn[i])) ix.push(i);
+    if (ix.length) {
+      const dns = ix.map(i => R.dn[i]), raw = C.sumIdx(sT, ix), da = BN.sumPart(B.ad, 'ad', dns, ['DA']), dap = BN.sumPart(B.ad, 'ad', dns, BN.DA_TYPES);
+      const row = (n, g) => `<tr><td>${esc(n)}</td>${['cost', 'trev', 'nrev'].map(k => `<td>${C.fmtNum(g[k] / 1e6, 1)}</td><td>${g === raw ? '' : bd(BN.pct(g[k], raw[k]))}</td>`).join('')}</tr>`;
+      chk = `<div style="margin-top:10px"><b>대조</b> <span class="hint">${esc(C.iso(dns[0]))} ~ ${esc(C.iso(dns[dns.length - 1]))} · ${dns.length}일 · 비용출처 TOTAL · 백만원 · 증감 = DA 로데이터 대비. 'DA 외 광고'는 일일보고서의 ${esc(BN.DA_TYPES.join(' · '))}을 빼므로, 로데이터와 맞는 쪽이 그것이어야 합니다</span>
+        <table class="grid" style="margin-top:6px;width:auto"><thead><tr><th></th><th>광고비</th><th></th><th>거래액(총결제)</th><th></th><th>거래액(순결제)</th><th></th></tr></thead><tbody>${row('DA 로데이터', raw)}${row('일일보고서 DA', da)}${row('일일보고서 DA + DA(페이먼츠)', dap)}</tbody></table></div>`;
+    } else chk = '<div class="hint" style="margin-top:8px">일일보고서와 DA 로데이터가 겹치는 최근 날짜가 없어 대조하지 못했습니다</div>';
+  }
   // 6) 넣을 데이터
   h += `<section><div class="sec-h"><h2>넣을 데이터</h2><span class="desc">비교 데이터는 날짜별 합계만 저장합니다(백업의 bench 항목)</span></div>
     <div class="card pad" style="font-size:13px;line-height:1.7">
-    <div><b>광고 전체</b> ${B.fakeAd ? '<span class="bd neg">가짜</span>' : `<span class="bd pos">실제 ${esc(B.real.dates[0])} ~ ${esc(B.real.dates[B.real.dates.length - 1])}</span>`} — 일일보고서 로우 시트(광고 첫구매 대시보드에 넣는 것)를 광고유형(${BN.AD_TYPES.join(' · ')})별 일자 합계로. 'DA 외 광고'는 여기서 ${BN.DA_TYPES.join(' · ')}을 뺀 값입니다.</div>
+    <div><b>광고 전체</b> ${B.fakeAd ? '<span class="bd neg">가짜</span>' : `<span class="bd pos">실제 ${esc(B.real.dates[0])} ~ ${esc(B.real.dates[B.real.dates.length - 1])}</span>`} — 일일보고서 xlsb 를 PC 에서 <b>★make_bench.bat</b> 에 끌어다 놓고 backup 폴더의 <b>DA대시보드_광고전체_날짜.json.gz</b> 를 여기에 놓습니다(로우 · YY년_로우 시트를 모두 읽어 광고유형(${BN.AD_TYPES.join(' · ')})별 일자 합계로). 'DA 외 광고'는 여기서 ${BN.DA_TYPES.join(' · ')}을 뺀 값입니다.${chk}</div>
     <div><b>LF몰 전체</b> ${B.fakeMall ? '<span class="bd neg">가짜</span>' : `<span class="bd pos">실제 ${esc(B.real.dates[0])} ~ ${esc(B.real.dates[B.real.dates.length - 1])}</span>`} — 일자별 한 줄이면 충분합니다: UV · 가입수 · 결제고객수(총결제 · 순결제) · 거래액(총결제 · 순결제) · 첫구매수 · 첫구매거래액. 로우 지표와 같은 정의(같은 결제 기준 · 부가세 처리)로, 전년비를 보려면 2024-01-01부터.</div>
     <div class="hint" style="font-size:12px;margin-top:4px">금액은 그대로 견주지 않고 증감률 · 비중으로만 봅니다(DA 로우 거래액은 AF코드 기준 광고 성과, 몰 전체는 실제 매출). 가짜 데이터에는 26년 9~10월에 몰 전체가 같이 빠지는 구간을 넣어 두었습니다.</div></div></section>`;
   main.innerHTML = h;
