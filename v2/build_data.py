@@ -5,7 +5,7 @@
     python build_data.py                          # raw/ 폴더의 로데이터 전부 → 백업 (raw/2024/ 안의 파일은 24년 고정 파일로)
     python build_data.py --row 0612.xlsb          # 25·26년 파일(매일) 직접 지정
     python build_data.py --y24 24년.csv           # 24년 파일(처음 한 번) — 2024-12-31 까지만 쓰고 고정
-    python build_data.py --sales 판매리스트.xlsx   # 판매 리스트(주문상세) → 판매상품 화면용 백업 (sales.py)
+    python build_data.py --sales 판매리스트.xlsx   # 판매 리스트(주문상세, 파일 · 폴더 여러 개) → 판매상품 화면용 백업 (sales.py)
     python build_data.py --base 기존백업.json.gz --row 0613.xlsb   # 기존 백업에 이어 붙이기 (같은 날짜는 교체)
 
 결과: backup/DA대시보드_백업_YYYYMMDD.json.gz → 대시보드에 끌어다 놓으면 저장된 데이터에 날짜 단위로 합쳐진다.
@@ -693,7 +693,7 @@ def build(row_paths=(), y24_paths=(), base: dict | None = None, use_cache: bool 
             'lastDate': src['to'], 'source': src, 'row': sec, 'af': af_sec,
             'quality': quality_payload(dup_new, (base or {}).get('quality'), new),
             'targets': (base or {}).get('targets'), 'memos': (base or {}).get('memos') or {},
-            **{k: base[k] for k in ('adjust', 'sales') if base and base.get(k)}}      # 캠페인 조정 기록 · 판매 리스트는 그대로 옮긴다
+            **{k: base[k] for k in ('adjust', 'sales', 'salesHist') if base and base.get(k)}}      # 캠페인 조정 기록 · 판매 리스트는 그대로 옮긴다
 
 
 def quality_payload(dup_frames: list, base_q: dict | None, new: pd.DataFrame | None) -> dict:
@@ -748,10 +748,10 @@ def targets_payload(targets: dict) -> dict:
             'source': {}, 'targets': targets}
 
 
-def sales_payload(sec: dict) -> dict:
+def sales_payload(sec: dict, hist: dict | None = None) -> dict:
     """판매 리스트만 담은 백업 — 대시보드가 저장된 판매 데이터에 날짜 단위로 합친다"""
     return {'format': FORMAT, 'version': VERSION, 'created': dt.datetime.now().isoformat(timespec='seconds'),
-            'source': {}, 'sales': sec}
+            'source': {}, 'sales': sec, **({'salesHist': hist} if hist else {})}
 
 
 def backup_bytes(payload: dict) -> bytes:
@@ -764,7 +764,8 @@ def backup_bytes(payload: dict) -> bytes:
 
 def backup_name(payload: dict) -> str:
     if payload.get('sales') and not payload.get('row'):
-        return f'DA대시보드_판매_{payload["sales"]["dates"][-1].replace("-", "")}.json.gz'
+        long = len((payload.get('salesHist') or {'da': payload['sales']})['da']['dates']) > 92
+        return f'DA대시보드_판매{"누적" if long else ""}_{payload["sales"]["dates"][-1].replace("-", "")}.json.gz'
     if not payload.get('row'):
         return f'DA대시보드_목표_{dt.date.today().strftime("%Y%m%d")}.json.gz'
     return f'DA대시보드_백업_{(payload.get("lastDate") or dt.date.today().isoformat()).replace("-", "")}.json.gz'
@@ -793,17 +794,17 @@ def main(argv=None):
     ap.add_argument('--y24', type=Path, nargs='*', help='24년 로데이터 파일 (기본: raw/2024 폴더) — 2024-12-31 까지만 쓰고 고정')
     ap.add_argument('--base', type=Path, help='이어 붙일 기존 백업(.json.gz)')
     ap.add_argument('--targets', type=Path, help='목표 파일(보고서 엑셀 .xlsx) — 실적 요약표 목표 · 목표비')
-    ap.add_argument('--sales', type=Path, nargs='+', help='판매 리스트(주문상세 .xlsx · .csv) — 판매상품 화면. 다른 옵션과 함께 쓰지 않는다')
+    ap.add_argument('--sales', type=Path, nargs='+', help='판매 리스트(주문상세 .xlsx · .csv) 파일이나 폴더 — 판매상품 화면. 다른 옵션과 함께 쓰지 않는다')
     a = ap.parse_args(argv)
     if a.sales:
         if a.row or a.y24 or a.base or a.targets:
             sys.exit('--sales 는 다른 옵션과 함께 쓸 수 없습니다')
         import sales
         try:
-            sec = sales.build(a.sales)
+            out = sales.build_all(a.sales)
         except ValueError as e:
             sys.exit(str(e))
-        write_backup(sales_payload(sec))
+        write_backup(sales_payload(out['sales'], out['salesHist']))
         return
     tg = None
     if a.targets:

@@ -16,6 +16,8 @@
   const MEDIA = ['카카오', '네이버', '인스타그램'];
   const SCOPES = [['all', '전체'], ['mall', 'LF몰'], ['DA', 'DA'], ...MEDIA.map(m => [m, m])];
   const RISE = { days: 7, minDays: 3, times: 2, qty: 3, qtyDA: 2 };      // 급상승: 직전 7일 하루 평균의 2배 이상, 하루 3개(DA 2개) 이상
+  const DA_DAYS = 800, MONTH_DAYS = 1130;            // 누적 보관: DA 일별 800일(sales.py DA_DAYS), 월별 상품 합계 약 37개월
+  const MONTH_TOP = 5000, REST = '~', REST_NAME = '그 외 상품';      // 월별은 판매 상위 5,000개 상품만 이름을 남긴다 (sales.py 와 같다)
   const RET_MIN = 5;                                 // 반품률 순 정렬은 판매 5개 이상만
 
   // AF코드 이름 → DA 매체(DA 로데이터의 매체와 같다). 페이코 · 토스 · 크리테오 · RTB하우스 · 네이버/다음 검색 · 쇼핑 광고는 DA 로 보지 않는다
@@ -48,10 +50,28 @@
     return pick(X, a, b);
   }
   function pick(X, a, b) { const ix = []; for (let n = a; n <= b; n++) if (X.byNum.has(n)) ix.push(X.byNum.get(n)); return { a, b, len: b - a + 1, ix }; }
-  // 비교 기간: prev = 바로 앞 같은 길이, week = 같은 요일(7일 단위로 당김). 실적이 있는 날짜의 짝이 모두 있어야 비교한다
+  // 비교 기간: prev = 바로 앞 같은 길이, week = 같은 요일(7일 단위로 당김), yoy = 전년 같은 요일(364일 전). 실적이 있는 날짜의 짝이 모두 있어야 비교한다
   function compare(X, R, kind) {
-    const off = kind === 'week' ? 7 * Math.ceil(R.len / 7) : R.len, p = pick(X, R.a - off, R.b - off), want = R.ix.map(i => X.dn[i] - off);
+    const off = kind === 'week' ? 7 * Math.ceil(R.len / 7) : kind === 'yoy' ? 364 * Math.ceil(R.len / 364) : R.len, p = pick(X, R.a - off, R.b - off), want = R.ix.map(i => X.dn[i] - off);
     return { ...p, ix: want.filter(n => X.byNum.has(n)).map(n => X.byNum.get(n)), ok: want.length > 0 && want.every(n => X.byNum.has(n)) };
+  }
+  // 월별 보기 — X 가 월 합계(mon)면 그 달 한 칸, 일별(DA)이면 그 달의 날짜들
+  const monthLen = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+  const shiftMonth = (ym, n) => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 7);
+  function months(X) { return [...new Set(X.sec.dates.map(d => d.slice(0, 7)))]; }
+  // days = 그 달에 받은 날짜 수, full = 한 달이 다 있음. upto = 그 달의 1일부터 며칠까지만
+  function month(X, ym, upto) {
+    const a = C.dnum(ym + '-01'), len = monthLen(ym), dl = X.sec.days;
+    if (dl) { const i = X.byNum.get(a); return { a, b: a + (i == null ? len : dl[i]) - 1, len: i == null ? len : dl[i], ix: i == null ? [] : [i], days: i == null ? 0 : dl[i], full: i != null && dl[i] === len }; }
+    const p = pick(X, a, a + Math.min(len, upto || len) - 1), end = p.ix.length ? X.dn[p.ix[p.ix.length - 1]] : p.b;
+    return { ...p, b: end, len: end - a + 1, days: p.ix.length, full: p.ix.length === len };
+  }
+  // 월 비교: prev = 전월, yoy = 전년 같은 달. 월 합계는 두 달이 모두 꽉 차야, 일별(DA)은 같은 날짜(1일~N일)까지 모두 있어야 비교한다
+  function compareMonth(X, ym, kind) {
+    const R = month(X, ym), y = shiftMonth(ym, kind === 'yoy' ? -12 : -1);
+    if (X.sec.days) { const p = month(X, y); return { ...p, b: p.a + monthLen(y) - 1, ok: R.full && p.full }; }
+    const n = R.full ? monthLen(y) : Math.min(R.len, monthLen(y)), p = month(X, y, n);
+    return { ...p, b: p.a + n - 1, ok: R.days > 0 && R.days === R.len && p.days === n };
   }
   // o = {scope, by: 'prod'|'b'|'c1', merge, st, cat} → Map(이름 → 합계)
   function aggregate(X, ix, o) {
@@ -73,15 +93,17 @@
   function total(map) { const t = { sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0, n: 0 }; for (const x of map.values()) { for (const m of METS) t[m] += x[m]; if (x.sg > 0) t.n++; } return done(t); }
   const SORTS = { g: '순거래액', sg: '판매 거래액', q: '순수량', up: '순거래액 증가액', rr: '반품률', dc: '할인율' };
   // 순위표 — 순위 · 비교 기간 순위(pr) · 증감
-  function rank(cur, prev, sort) {
+  // cutoff: 비교 쪽에 이름이 없는 상품이 '안 팔림'이 아니라 '상위 밖'일 수 있을 때(월별) 증감을 비운다
+  function rank(cur, prev, sort, cutoff) {
     const rows = [...cur.values()].map(done), pv = prev && new Map([...prev.values()].map(t => [t.k, done(t)]));
-    for (const r of rows) { r.p = pv ? pv.get(r.k) || null : null; r.up = pv ? r.g - (r.p ? r.p.g : 0) : null; }
+    for (const r of rows) { r.p = pv ? pv.get(r.k) || null : null; r.up = pv && (r.p || !cutoff) ? r.g - (r.p ? r.p.g : 0) : null; }
     const s = sort === 'up' && !pv ? 'g' : sort, cmp = (a, b) => (b[s] == null ? -Infinity : b[s]) - (a[s] == null ? -Infinity : a[s]) || b.sg - a.sg || (a.k < b.k ? -1 : 1);
-    const list = (s === 'rr' ? rows.filter(r => r.sq >= RET_MIN) : s === 'dc' ? rows.filter(r => r.dc != null) : rows).sort(cmp);
+    const named = rows.filter(r => r.k[0] !== REST);      // 월별의 '그 외 상품' 묶음은 합계에만 들어간다
+    const list = (s === 'rr' ? named.filter(r => r.sq >= RET_MIN) : s === 'dc' ? named.filter(r => r.dc != null) : named).sort(cmp);
     list.forEach((r, i) => { r.rank = i + 1; });
     // 순위 변동은 금액 · 수량 정렬에서만 (비율 · 증가액은 비교 순위가 뜻이 없다)
     if (pv && ['g', 'sg', 'q'].includes(s)) {
-      const pr = new Map([...pv.values()].filter(x => x.sg > 0 || x.rg > 0).sort(cmp).map((x, i) => [x.k, i + 1]));
+      const pr = new Map([...pv.values()].filter(x => x.k[0] !== REST && (x.sg > 0 || x.rg > 0)).sort(cmp).map((x, i) => [x.k, i + 1]));
       for (const r of list) r.pr = pr.get(r.k) || null;
     }
     return list;
@@ -115,14 +137,14 @@
       add(P, f.p[i], i); add(A, f.a[i], i);
     }
     const out = (M, fn) => [...M.values()].map(t => ({ ...done(t), ...fn(t.k) })).sort((a, b) => b.g - a.g);
-    return { prods: out(P, p => ({ code: prod.p[p], name: prod.n[p] })), afs: out(A, a => ({ code: af.a[a], name: afName(af.n[a]) || af.g[a], md: X.md[a] })) };
+    return { prods: out(P, p => ({ code: prod.p[p][0] === REST ? '' : prod.p[p], name: prod.n[p] })), afs: out(A, a => ({ code: af.a[a], name: afName(af.n[a]) || af.g[a], md: X.md[a] })) };
   }
 
-  // 저장된 판매 데이터(B)에 새 파일(A)을 날짜 단위로 합친다 — 같은 날짜는 A, 최근 KEEP_DAYS 일만
-  function merge(B, A) {
+  // 저장된 판매 데이터(B)에 새 파일(A)을 날짜 단위로 합친다 — 같은 날짜는 A, 최근 keepDays 일만
+  function merge(B, A, keepDays = KEEP_DAYS) {
     if (!A) return B || null;
     const S = B ? [B, A] : [A], last = Math.max(...S.flatMap(s => s.dates.map(C.dnum))), aD = new Set(A.dates);
-    const keep = S.map((s, j) => s.dates.map(d => C.dnum(d) > last - KEEP_DAYS && (j === S.length - 1 || !aD.has(d))));
+    const keep = S.map((s, j) => s.dates.map(d => C.dnum(d) > last - keepDays && (j === S.length - 1 || !aD.has(d))));
     const dates = [...new Set(S.flatMap((s, j) => s.dates.filter((d, i) => keep[j][i])))].sort(), dIx = new Map(dates.map((d, i) => [d, i]));
     const out = { v: A.v, files: [...new Set([...((B && B.files) || []), ...(A.files || [])])].slice(-60), dates, prod: { p: [] }, af: { a: [], n: [], g: [] }, ch: [], f: { d: [], p: [], a: [], c: [] } };
     for (const k of MASTER) out.prod[k] = [];
@@ -157,7 +179,68 @@
     return out;
   }
 
-  const api = { KEEP_DAYS, MEDIA, SCOPES, SORTS, RISE, RET_MIN, media, afName, styleKey, prepare, range, compare, aggregate, total, rank, info, rising, detail, merge };
+  // ── 누적(hist) = { da: DA 일별, mon: 월 × 상품 합계(dates = 그 달 1일, days = 받은 날짜 수) } ──
+  const maker = (dates, files) => {
+    const o = { v: 1, files: files || [], dates, prod: { p: [], n: [], b: [], c1: [], c2: [], c3: [], st: [] }, af: { a: [], n: [], g: [] }, ch: [], f: { d: [], p: [], a: [], c: [] } }, I = { p: new Map(), a: new Map(), c: new Map() };
+    for (const m of METS) o.f[m] = [];
+    const id = (M, k, add) => { let x = M.get(k); if (x == null) { M.set(k, x = M.size); add(); } return x; };
+    return { o, prod: (code, v) => { const x = id(I.p, code, () => o.prod.p.push(code)); MASTER.forEach((k, i) => { o.prod[k][x] = v[i]; }); return x; },      // 이름은 나중 것(최근 달)
+      af: (a, n, g) => id(I.a, a, () => { o.af.a.push(a); o.af.n.push(n); o.af.g.push(g); }), ch: c => id(I.c, c, () => o.ch.push(c)),
+      row: (d, p, a, c, t) => { o.f.d.push(d); o.f.p.push(p); o.f.a.push(a); o.f.c.push(c); for (const m of METS) o.f[m].push(t[m]); } };
+  };
+  // 일별 판매(sec) → DA 일별
+  function daOf(sec) {
+    const { f, prod, af, ch } = sec, md = af.n.map(media), M = maker(sec.dates, sec.files), t = {};
+    for (let i = 0; i < f.d.length; i++) {
+      if (!md[f.a[i]] || ch[f.c[i]] !== 'LF몰') continue;
+      const p = f.p[i], a = f.a[i];
+      for (const m of METS) t[m] = f[m][i];
+      M.row(f.d[i], M.prod(prod.p[p], MASTER.map(k => prod[k][p])), M.af(af.a[a], af.n[a], af.g[a]), M.ch('LF몰'), t);
+    }
+    return M.o;
+  }
+  // 일별 판매(sec) → 월 × 상품 합계 (sales.py _month · fold 와 같은 규칙)
+  function monOf(sec, top = MONTH_TOP) {
+    const { f, prod, ch } = sec, yms = [...new Set(sec.dates.map(d => d.slice(0, 7)))], mi = sec.dates.map(d => yms.indexOf(d.slice(0, 7))), key = prod.p.map(styleKey);
+    const T = yms.map(() => new Map());
+    for (let i = 0; i < f.d.length; i++) {
+      const p = f.p[i], S = T[mi[f.d[i]]], k = key[p]; let s = S.get(k);
+      if (!s) S.set(k, s = { k, sg: 0, code: new Map(), c: new Map() });
+      s.sg += f.sg[i]; s.code.set(p, (s.code.get(p) || 0) + f.sg[i]);
+      let t = s.c.get(f.c[i]); if (!t) s.c.set(f.c[i], t = { sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 });
+      for (const m of METS) t[m] += f[m][i];
+    }
+    const M = maker(yms.map(y => y + '-01'), sec.files), a = M.af('', '', ''), lt = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+    T.forEach((S, d) => {
+      const rest = new Map();
+      [...S.values()].sort((x, y) => y.sg - x.sg || lt(x.k, y.k)).forEach((s, r) => {
+        const p = [...s.code].sort((x, y) => y[1] - x[1] || lt(prod.p[x[0]], prod.p[y[0]]))[0][0], v = MASTER.map(k => prod[k][p]);
+        if (r < top) { const x = M.prod(s.k, v); for (const [c, t] of s.c) M.row(d, x, a, M.ch(ch[c]), t); return; }
+        const k = REST + v[1] + '|' + v[2] + '|' + v[5], x = M.prod(k, [REST_NAME, v[1], v[2], '', '', v[5]]);
+        for (const [c, t] of s.c) { const kk = x + '|' + c; let u = rest.get(kk); if (!u) rest.set(kk, u = { x, c, t: { sg: 0, sq: 0, sl: 0, sp: 0, rg: 0, rq: 0 } }); for (const m of METS) u.t[m] += t[m]; }
+      });
+      for (const u of rest.values()) M.row(d, u.x, a, M.ch(ch[u.c]), u.t);
+    });
+    M.o.days = yms.map(y => sec.dates.filter(d => d.startsWith(y)).length);
+    return M.o;
+  }
+  // 월 합계는 같은 달이면 받은 날짜 수가 많은(같으면 새) 쪽을 쓴다
+  function mergeMon(B, A) {
+    if (!B || !A) return A || B || null;
+    const have = new Map(B.dates.map((d, i) => [d, B.days[i]])), on = A.dates.map((d, i) => A.days[i] >= (have.get(d) || 0));
+    if (!on.some(Boolean)) return B;
+    const at = new Map(); A.dates.forEach((d, i) => { if (on[i]) at.set(i, at.size); });
+    const f = {}; for (const k of Object.keys(A.f)) f[k] = [];
+    for (let i = 0; i < A.f.d.length; i++) if (at.has(A.f.d[i])) for (const k in f) f[k].push(k === 'd' ? at.get(A.f.d[i]) : A.f[k][i]);
+    const M = merge(B, { ...A, dates: A.dates.filter((_, i) => on[i]), f }, MONTH_DAYS), got = new Map(A.dates.map((d, i) => [d, A.days[i]]));
+    M.days = M.dates.map(d => Math.max(have.get(d) || 0, got.get(d) || 0));
+    return M;
+  }
+  function mergeHist(H, A) { return !A ? H || null : { v: 1, da: merge(H && H.da, A.da, DA_DAYS), mon: mergeMon(H && H.mon, A.mon) }; }
+  // 저장된 일별 판매로 누적을 이어 간다 — 매일 파일만 넣어도 DA 일별과 이번 달 합계가 쌓이고, 92일이 지나 일별에서 빠진 달도 남는다
+  function roll(H, sec) { return sec && sec.dates.length ? mergeHist(H, { da: daOf(sec), mon: monOf(sec) }) : H || null; }
+
+  const api = { DA_DAYS, MONTH_TOP, REST, isDA, months, month, compareMonth, shiftMonth, daOf, monOf, mergeHist, roll, KEEP_DAYS, MEDIA, SCOPES, SORTS, RISE, RET_MIN, media, afName, styleKey, prepare, range, compare, aggregate, total, rank, info, rising, detail, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaSales = api;
 })(typeof window !== 'undefined' ? window : globalThis);

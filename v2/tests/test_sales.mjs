@@ -61,3 +61,20 @@ test('부가세 제외 · DA 는 LF몰 매장만 (DA 로데이터와 같은 기�
   near(t('all').g, 1200); near(t('all').dc, 0.5);
   assert.deepEqual(S.detail(X, [0], { ...o, scope: '카카오' }, new Set([0, 1])).prods.map(p => p.code), [BK]);
 });
+
+test('누적: 월별 · 전년 비교 · 매일 이어 가기', () => {
+  const pad = n => String(n).padStart(2, '0'), full = (ym, n, amt) => Array.from({ length: n }, (_, i) => [`${ym}-${pad(i + 1)}`, BK, i % 2 ? KB : LF, amt, 1]);
+  let H = S.roll(null, sec(full('2025-12', 31, 100))); H = S.roll(H, sec(full('2026-11', 30, 200))); H = S.roll(H, sec(full('2026-12', 20, 300)));
+  assert.deepEqual([H.mon.dates, H.mon.days], [['2025-12-01', '2026-11-01', '2026-12-01'], [31, 30, 20]]);
+  const M = S.prepare(H.mon), D = S.prepare(H.da), g = (X, ix, scope) => Math.round(S.total(S.aggregate(X, ix, { ...o, scope })).g);
+  assert.equal(g(M, S.month(M, '2026-11').ix, 'all'), 6000);
+  assert.equal(S.compareMonth(M, '2026-12', 'yoy').ok, false);                      // 몰 전체: 20일치와 한 달치는 비교하지 않는다
+  const c = S.compareMonth(D, '2026-12', 'yoy'); assert.ok(c.ok);                    // DA: 같은 1~20일끼리
+  assert.deepEqual([c.ix.length, g(D, c.ix, 'DA'), g(D, S.month(D, '2026-12').ix, 'DA')], [20, 1000, 3000]);
+  assert.ok(S.compare(D, S.range(D, 'cu', '2026-12-01', '2026-12-07'), 'yoy').ok);
+  // 하루만 다시 들어와도 이미 있는 20일치 월 합계를 덮지 않는다. DA 일별은 그 날짜만 바뀐다
+  const H2 = S.roll(H, sec([['2026-12-20', BK, KB, 900, 1]])), M2 = S.prepare(H2.mon), D2 = S.prepare(H2.da);
+  assert.equal(g(M2, S.month(M2, '2026-12').ix, 'all'), 6000); assert.equal(g(D2, S.month(D2, '2026-12').ix, 'DA'), 3600);
+  // 일별 21일이 다 있으면 새 합계로 바뀐다
+  const H3 = S.roll(H, sec(full('2026-12', 21, 300))); assert.equal(H3.mon.days[2], 21);
+});
