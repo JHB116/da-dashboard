@@ -46,3 +46,20 @@ test('합치기 — 새 섹션 날짜 교체, 없는 쪽(몰)은 유지', () => 
   assert.deepEqual(M.dates, ['2026-01-01', '2026-01-02', '2026-01-03']);
   assert.deepEqual(M.ad.DA.trev, [10, 99, 99]); assert.deepEqual(M.ad.PA.trev, [30, 30, 0]); assert.deepEqual(M.mall.trev, [200, 200, 0]);
 });
+test('광고유형별 지표 — 광고 첫구매 대시보드 산식, 데이터 없음은 null', () => {
+  const s = { cost: 100, join: 4, uvn: 200, fpt: 2, fprt: 300, nrev: 500, nb: 1, nbr: 9, uv: 400 };
+  near(B.tvalue('jcpa', s), 25); near(B.tvalue('jr', s), 0.02); near(B.tvalue('fpv', s), 0.01); near(B.tvalue('fpj', s), 0.5);
+  near(B.tvalue('roas', s), 5); near(B.tvalue('fpa', s), 150); near(B.tvalue('fcpa', s), 50);
+  assert.equal(B.tvalue('jr', { ...s, uvn: NaN }), null);
+  assert.equal(B.TYPE_METRICS.length, 16);
+  // 배열이 없는 지표 · na 날짜 → 합이 NaN
+  const X = B.prepare({ dates: ['2026-01-01', '2026-01-02'], ad: { DA: { cost: [1, 2], uvn: [5, 6] } }, na: { ad: { uvn: [1] } } });
+  const g1 = B.sumPart(X, 'ad', [B.dnum('2026-01-01')]), g2 = B.sumPart(X, 'ad', [B.dnum('2026-01-01'), B.dnum('2026-01-02')]);
+  assert.equal(g1.uvn, 5); assert.ok(Number.isNaN(g2.uvn)); assert.ok(Number.isNaN(g1.fpt)); assert.equal(g2.cost, 3);
+});
+test('합치기 — 데이터 없음 날짜 유지 · 옛 백업(지표 없음)은 데이터 없음', () => {
+  const old = { v: 1, dates: ['2026-01-01'], ad: { DA: { cost: [1] } } };
+  const neu = { v: 1, dates: ['2026-01-02'], ad: { DA: Object.fromEntries(B.METS.map(m => [m, [7]])) }, na: { ad: { nb: [0] } } };
+  const M = B.merge(old, neu);
+  assert.deepEqual(M.na.ad.uvn, [0]); assert.deepEqual(M.na.ad.nb, [0, 1]); assert.equal(M.na.ad.cost, undefined);
+});

@@ -73,3 +73,21 @@ def test_no_date_column(tmp_path):
     pd.DataFrame({'구분_광고유형': ['DA'], '지표_광고비': [1]}).to_csv(p, index=False)
     with pytest.raises(ValueError, match='기간_일자'):
         bench.build([p])
+
+
+def test_type_metrics_and_missing(tmp_path):
+    p = tmp_path / 'r.xlsx'
+    r25 = rows('2025-01-06')                                         # 25년 시트: 첫구매(총결제) · 신규 · 비회원UV 칸 없음
+    r26 = rows('2026-01-05')
+    for x in r26:
+        x.update({'지표_UV(회원)': 4, '지표_총결제고객수(첫구매)': 3, '지표_총결제거래액(첫구매)': 30, '지표_순결제고객수(당년신규)': 2, '지표_당년신규순결제거래액': 20})
+    with pd.ExcelWriter(p) as w:
+        pd.DataFrame(r25).to_excel(w, sheet_name='25년_로우', index=False)
+        pd.DataFrame(r26).to_excel(w, sheet_name='26년_로우', index=False)
+    sec = bench.build([p])
+    da = sec['ad']['DA']
+    assert da['uvn'][1] == 2 * (10 - 4)                              # 비회원UV = UV − 회원UV
+    assert da['fpt'][1] == 6 and da['fprt'][1] == 60 and da['nb'][1] == 4 and da['nbr'][1] == 40   # 별칭 '순결제고객수(당년신규)'
+    for m in ('uvn', 'fpt', 'fprt', 'nb', 'nbr'):
+        assert sec['na']['ad'][m] == [0], m                          # 25년 날짜는 데이터 없음
+    assert 'cost' not in sec['na']['ad']
