@@ -342,3 +342,11 @@ test('대행사 코멘트를 줄마다 행에 붙인다', () => {
   // 요약에 찾은 행을 알려 주고, 답의 ids 를 읽는다 (없는 행은 버림)
   assert.match(A.prompt(T, { agency: '카카오 골프 감액 요청' }), /- K04: 카카오 골프 감액 요청/); assert.deepEqual(ans(T, { rows: [], agency: [{ ids: ['k04', 'K99'], comment: 'a', reply: 'b' }] }).agency[0].ids, ['K04']);
 });
+
+test('조정안 행은 예산시트 순서 그대로 · 막은 이유마다 맞출 대상을 알려 준다', () => {
+  const T = build(), ln = T.scope.map(r => r.line); assert.deepEqual(ln, [...ln].sort((a, b) => a - b));
+  // e영업 총액을 넘기면 막고, 그 묶음에 맞추면 풀린다
+  const c = T.caps.find(x => x.total > 0 && x.rows.some(r => r.state === 'run')), r = c.rows.find(x => x.state === 'run'), st = { [r.id]: { s: 'ok', v: c.total * 2 } }, ck = A.check(T, null, st);
+  const i = ck.errFit.indexOf(c.key); assert.ok(i >= 0); assert.match(ck.errors[i], /남은 총액보다/);
+  const v = A.rebalance(T, null, st, c.key); for (const [id, n] of Object.entries(v)) st[id] = { s: 'ok', v: n }; assert.ok(!A.check(T, null, st).errFit.includes(c.key));
+});

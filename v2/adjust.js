@@ -847,7 +847,7 @@
     const val = (r, all) => { const a = ans && ans.rows.get(r.id), s = st[r.id] || {}; if (s.s === 'ok' || (all && a && s.s !== 'hold')) return s.v != null ? s.v : a ? a.budget : r.cur; return r.cur; };
     const ideas = ans ? ans.ideas.map(x => { const s = st['i' + x.i] || {}; return { x, s: s.s || '', v: s.v != null ? s.v : x.budget }; }) : [];
     // 기존 행의 금액은 rows 로만 바꾼다 — 제안에 id 가 있으면 금액은 세지 않는다 (두 번 더해지지 않게)
-    const money1 = ideas.filter(k => k.v > 0 && !k.x.id), res = { pools: {}, caps: [], errors: [], warns: [], val: new Map() };
+    const money1 = ideas.filter(k => k.v > 0 && !k.x.id), res = { pools: {}, caps: [], errors: [], errFit: [], warns: [], val: new Map() };
     for (const r of T.scope) res.val.set(r.id, val(r, false));
     const calc = all => {
       const on = money1.filter(k => k.s === 'ok' || (all && k.s !== 'hold'));
@@ -860,13 +860,13 @@
       const p = T.pools[m], v = { avail: p.avail, cur: p.cur, plan: A.pool(m), done: B.pool(m) };
       v.over = p.avail != null && v.done > p.avail + T.P.unit; v.keep = v.over && v.done <= p.cur + 0.5; v.planOver = p.avail != null && v.plan > p.avail + T.P.unit; res.pools[m] = v;
       if (v.keep) res.warns.push(`${m}: 월 목표로 계산한 금액보다 하루 ${won(v.done - p.avail)}원 많습니다. 지금 세팅보다 늘린 것은 아니라 복사는 막지 않습니다`);
-      else if (v.over) res.errors.push(`${m}: 승인 반영 합계가 쓸 수 있는 금액보다 하루 ${won(v.done - p.avail)}원 많습니다`);
+      else if (v.over) res.errFit[res.errors.length] = m, res.errors.push(`${m}: 승인 반영 합계가 쓸 수 있는 금액보다 하루 ${won(v.done - p.avail)}원 많습니다`);
       else if (T.mode !== 'eff' && p.avail != null && v.done < p.avail - T.P.unit) res.warns.push(`${m}: 하루 ${won(p.avail - v.done)}원이 남습니다`);
       if (p.avail == null && T.scope.some(r => r.media === m && !r.fixed)) res.warns.push(`${m}: 예산이 없어 합계를 확인하지 못했습니다`);
     }
     for (const c of T.caps) {
       const v = { c, plan: A.cap(c), done: B.cap(c) }; v.over = c.total > 0 && v.done > c.rest + T.P.unit; v.planOver = c.total > 0 && v.plan > c.rest + T.P.unit; res.caps.push(v);
-      if (v.over) res.errors.push(`${c.src} 기획전 ${c.pno} ${c.name}: 남은 총액보다 ${won(v.done - Math.max(0, c.rest))}원 많습니다`);
+      if (v.over) res.errFit[res.errors.length] = c.key, res.errors.push(`${c.src} 기획전 ${c.pno} ${c.name}: 남은 총액보다 ${won(v.done - Math.max(0, c.rest))}원 많습니다`);
     }
     for (const r of T.scope) { const v = res.val.get(r.id); if (v > 0 && v < T.P.min && v !== r.cur) (r.fixed ? res.warns : res.errors).push(`${r.id} ${label(r)}: ${won(v)}원은 최소 일예산 ${won(T.P.min)}원보다 적습니다`); }
     for (const k of money1.filter(k => k.s === 'ok')) {
