@@ -464,7 +464,7 @@ const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', 
   unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
   drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' },
   sales: { span: '7', r0: '', r1: '', cmp: 'prev', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, unit: 'm', q: '' },
-  bench: { tab: 'cmp', base: 'ex', basis: 'n', met: 'rev', view: 'yoy', tview: 'split', tmet: 'fprt', ttype: '합계', tscale: 'own' }, sv: 9 };
+  bench: { base: 'ex', basis: 'n', met: 'rev', view: 'yoy', tview: 'split', tmet: 'fprt', ttype: '합계', tscale: 'own' }, sv: 9 };
 let S = load();
 let P = null, R = null;
 const cache = {};
@@ -2367,11 +2367,8 @@ function benchData() {
   return (cache.BN = { ad: real && real.ad ? real : fk, mall: real && real.mall ? real : fk, fakeAd: !(real && real.ad), fakeMall: !(real && real.mall), real });
 }
 function renderBench(main) {
-  const tabs = `<div class="bar2" style="margin-top:18px"><div class="seg" role="group" aria-label="전체 비교 화면">${[['cmp', 'DA vs 광고 전체 · 몰 전체'], ['type', '광고유형별 실적']].map(([v, l]) => `<button data-bn="tab" data-bv="${v}" aria-pressed="${(S.bench.tab || 'cmp') === v}">${l}</button>`).join('')}</div></div>`;
-  if (S.bench.tab === 'type') {
-    const B = benchData();
-    return renderBenchTypes(main, B, tabs + (B.fakeAd ? `<div class="card pad warn" style="margin-top:12px"><b>가짜 데이터로 보는 중 — 광고 전체</b><div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용 임의 값입니다(DA 만 실제 DA 로데이터). 일일보고서 xlsb 를 ★make_bench.bat 에 넣어 만든 DA대시보드_광고전체_날짜.json.gz 를 여기에 놓으면 실제 숫자로 바뀝니다.</div></div>` : ''));
-  }
+  // 한 화면에 위 = DA vs 광고 전체 · 몰 전체, 아래 = 광고유형별 실적(#btWrap). 맨 위 바로 가기로 오간다
+  const tabs = `<div class="bar2" style="margin-top:18px"><span class="field">바로 가기</span><button class="chip" type="button" onclick="document.getElementById('bnTop').scrollIntoView({behavior:'smooth'})">DA vs 광고 전체 · 몰 전체</button><button class="chip" type="button" onclick="document.getElementById('btWrap').scrollIntoView({behavior:'smooth'})">광고유형별 실적</button></div>`;
   const A = S.bench, B = benchData(), s = series(), ps = plist(), sh = shown(ps), at = ps[atIndex(ps)];
   const dnIx = cache.BNdn || (cache.BNdn = new Map(Array.from(R.dn, (d, i) => [d, i])));
   // 한 기간: DA 가 있는 날짜 → 그 날짜의 모든 선, 전년 = 364일 전 같은 날짜(DA 로데이터 범위 밖이면 없음)
@@ -2396,7 +2393,7 @@ function renderBench(main) {
 
   // 1) 가짜 데이터 안내
   const fakeParts = [B.fakeAd && '광고 전체', B.fakeMall && 'LF몰 전체'].filter(Boolean);
-  let h = tabs + (fakeParts.length ? `<div class="card pad warn" style="margin-top:12px"><b>가짜 데이터로 보는 중 — ${fakeParts.join(' · ')}</b>
+  let h = '<div id="bnTop"></div>' + tabs + (fakeParts.length ? `<div class="card pad warn" style="margin-top:12px"><b>가짜 데이터로 보는 중 — ${fakeParts.join(' · ')}</b>
     <div class="hint" style="margin-top:4px;font-size:12px">화면 구성 확인용입니다. ${B.fakeAd ? 'DA 선만 실제 DA 로데이터' : 'DA 선과 광고 전체는 실제 데이터'}이고, ${fakeParts.join(' · ')} 숫자는 DA 규모에 맞춰 만든 임의 값이라 판정 · 비중을 업무에 쓰면 안 됩니다. 실제 데이터를 넣으면 그쪽부터 바뀝니다(아래 '넣을 데이터').</div></div>` : '');
 
   // 2) 기준 기간 판정
@@ -2469,6 +2466,8 @@ function renderBench(main) {
         <table class="grid" style="margin-top:6px;width:auto"><thead><tr><th></th><th>광고비</th><th></th><th>거래액(총결제)</th><th></th><th>거래액(순결제)</th><th></th></tr></thead><tbody>${row('DA 로데이터', raw)}${row('일일보고서 DA', da)}${row('일일보고서 DA + DA(페이먼츠)', dap)}</tbody></table></div>`;
     } else chk = '<div class="hint" style="margin-top:8px">일일보고서와 DA 로데이터가 겹치는 최근 날짜가 없어 대조하지 못했습니다</div>';
   }
+  // 광고유형별 실적은 여기에 (그린 뒤 renderBenchTypes 가 채운다)
+  h += '<div id="btWrap" style="scroll-margin-top:120px"></div>';
   // 6) 넣을 데이터
   h += `<section><div class="sec-h"><h2>넣을 데이터</h2><span class="desc">비교 데이터는 날짜별 합계만 저장합니다(백업의 bench 항목)</span></div>
     <div class="card pad" style="font-size:13px;line-height:1.7">
@@ -2492,7 +2491,7 @@ function renderBench(main) {
   for (const [id, of] of [['bnShAd', 'adAll'], ['bnShMall', 'mall']]) {
     yearChart($id(id), { metric: shM, labels, head, showText: labels.length <= 13, label: 'DA 비중',
       lines: [{ k: 0, name: '이번', values: rows.map(r => shareOf(r.cur, shK, of)) }, { k: 1, name: '전년', values: rows.map(r => shareOf(r.prev, shK, of)) }] });
-  }
+  }  renderBenchTypes($id('btWrap'), B, '<div class="grp" style="margin-top:34px;font-size:16px;border-top:2px solid var(--border);padding-top:18px">광고유형별 실적 <span class="hint" style="font-weight:400">광고 첫구매 대시보드와 같은 지표 · 일일보고서 기준' + (B.fakeAd ? ' · 지금은 가짜 데이터' : '') + '</span></div>');
 }
 // ── 광고유형별 실적 — 광고 첫구매 대시보드 '추이'와 같은 지표 16개 · 유형별 / 지표별 보기 ─────────────
 //  원천 = 일일보고서 로우(비용출처 · 필터 없음 — 광고 첫구매 대시보드와 같은 기준). 위쪽 기간 단위 · 기준 · 범위 · 누계/일평균만 쓴다
@@ -2562,7 +2561,7 @@ function renderBenchTypes(main, B, head0) {
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-bn-type]'); if (!t || S.page !== 'bench') return;
-  S.bench.tview = 'metric'; S.bench.ttype = t.dataset.bnType; render(); document.querySelector('#main section:nth-of-type(2)')?.scrollIntoView();
+  S.bench.tview = 'metric'; S.bench.ttype = t.dataset.bnType; render(true); $id('btWrap')?.scrollIntoView();
 });
 
 document.addEventListener('click', e => {
