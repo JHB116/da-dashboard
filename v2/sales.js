@@ -122,14 +122,9 @@
   }
   // 증감률 — 비교 값이 0 이하(반품이 더 많던 때)면 뜻이 없어 비운다
   const rate = (a, b) => (a == null || b == null || !(b > 0) ? null : (a / b - 1) * 100);
-  // 판정: 전년비가 ±FLAT% 안이면 보합. 벗어나면 전년비 방향으로 보되 전월비가 반대면 둔화 · 회복. 비중이 SMALL 보다 작으면 판정하지 않는다
+  // 판정: 전년비가 ±FLAT% 를 넘으면 상승 · 하락, 안이면 보합. 비중이 SMALL 보다 작으면 판정하지 않는다
   const FLAT = 3, SMALL = 0.003;
-  function verdict(y, m, share) {
-    if (y == null || !(share >= SMALL)) return '';
-    const s = v => (v > FLAT ? 1 : v < -FLAT ? -1 : 0), a = s(y), b = m == null ? null : s(m);
-    if (b == null) return a > 0 ? '전년↑' : a < 0 ? '전년↓' : '보합';
-    return a > 0 ? (b < 0 ? '둔화' : '상승') : a < 0 ? (b > 0 ? '회복' : '하락') : '보합';
-  }
+  const verdict = (y, share) => (y == null || !(share >= SMALL) ? '' : y > FLAT ? '상승' : y < -FLAT ? '하락' : '보합');
   // 월별 추이 — 최근 n 개월의 묶음별 값과 전년 같은 달(진행 중인 달은 같은 날짜까지) 값. 전년이 다 없으면 p = null
   function trend(X, o, key, n = 13) {
     const ms = months(X).slice(-n).map(ym => { const R = month(X, ym), Y = compareMonth(X, ym, 'yoy'); return { ym, R, Y, full: R.full }; });
