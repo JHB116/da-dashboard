@@ -186,9 +186,12 @@
   function strays(X, rs) {
     const tags = rs.map(igTag); if (!rs.length || tags.some(t => t.length < 2) || !rs[0].pno) return () => false;
     const { media, pno } = rs[0], F = ['afn', 'sub'], ok = v => tags.some(t => v.includes(t) || (v.length > 1 && t.includes(v))), pre = new Set(), seen = new Set();
-    for (const [k, l] of X.by) { const q = k.split('|'); if (q[0] !== media || q[3] !== pno) continue; for (const i of l) for (const f of F) { const id = X.at(f, i), sk = f + id; if (seen.has(sk)) continue; seen.add(sk); const b = labelOf(X.lab[f][id] || ''); if (b && ok(b[1])) pre.add(f + b[0]); } }
+    // 시트의 하위캠페인명과 똑같은 이름의 로우가 행마다 있으면 그 이름만 시트의 그룹이다 (구분이 안 적힌 '행사'는 '행사(여성)'이 아니다)
+    const nmOf = v => sq(v).toLowerCase(), want = new Set(rs.map(r => nmOf(r.sub)).filter(Boolean)), got = { sub: new Set(), camp: new Set() }, prod = rs[0].product;
+    for (const [k, l] of X.by) { const q = k.split('|'); if (q[0] !== media || q[3] !== pno) continue; if (q[1] === prod) for (const i of l) for (const f in got) { const v = nmOf(X.lab[f][X.at(f, i)]); if (want.has(v)) got[f].add(v); } for (const i of l) for (const f of F) { const id = X.at(f, i), sk = f + id; if (seen.has(sk)) continue; seen.add(sk); const b = labelOf(X.lab[f][id] || ''); if (b && ok(b[1])) pre.add(f + b[0]); } }
+    const exact = rs.every(r => r.sub) && ['sub', 'camp'].find(f => got[f].size === want.size);
     // 소재 이름(afn)의 구분을 먼저 보고, 거기서 알 수 없을 때만 하위캠페인명을 본다
-    return i => { for (const f of F) { const v = X.lab[f][X.at(f, i)] || ''; if (tags.some(t => igSame(sq(v).toLowerCase()).includes(t))) return false; const b = labelOf(v); if (b && pre.has(f + b[0])) return true; } return false; };
+    return i => { if (exact && !want.has(nmOf(X.lab[exact][X.at(exact, i)]))) return true; for (const f of F) { const v = X.lab[f][X.at(f, i)] || ''; if (tags.some(t => igSame(sq(v).toLowerCase()).includes(t))) return false; const b = labelOf(v); if (b && pre.has(f + b[0])) return true; } return false; };
   }
   // 시트 행 ↔ 로우: 매체 · 상품 · 비용출처 · 기획전번호. 같은 키의 행이 여럿이면 타겟 표기 · 하위캠페인명 · 그룹 이름으로 가른다
   function link(X, rows) {
@@ -581,9 +584,12 @@
     const w0 = T.mon, before = l => { const t = total(X, l, w0 - 7, w0 - 1); return { old: t.cost > 0, avg: t.days ? t.cost / t.days : 0 }; };
     const extra = [], linked = new Set(scope.flatMap(r => r.idx)), sib = new Map();      // sib: 같은 기획전의 다른 그룹은 시트에 있는 로우 → 그 행들
     for (const r of scope) for (const i of r.left0 || []) sib.set(i, [...(sib.get(i) || []), r.id]);
+    // 시트의 하위캠페인명이 적히는 칸(하위캠페인 또는 캠페인)에서 시트와 다른 이름이면 그 이름으로, 아니면 소재 이름으로 부른다
+    const subs = new Set(scope.filter(r => r.left0).map(r => sq(r.sub)).filter(Boolean)), nf = ['sub', 'camp'].filter(f => X.lab[f].some(v => subs.has(sq(v))));
+    const nameLeft = i => { const v = nf.map(f => X.lab[f][X.at(f, i)]).find(x => x && !subs.has(sq(x))); return (v || X.lab.afn[X.at('afn', i)] || X.lab.sub[X.at('sub', i)] || '(이름 없음)').replace(/_\d+$/, ''); };
     for (const [k, l] of X.by) if (!k.startsWith(IG)) {
       const [m, p, s, n] = k.split('|'), box = new Map();
-      for (const i of l) if (!linked.has(i)) { const a = sib.has(i) ? (X.lab.afn[X.at('afn', i)] || X.lab.sub[X.at('sub', i)] || '').replace(/_\d+$/, '') : ''; let o = box.get(a); if (!o) box.set(a, o = []); o.push(i); }
+      for (const i of l) if (!linked.has(i)) { const a = sib.has(i) ? nameLeft(i) : ''; let o = box.get(a); if (!o) box.set(a, o = []); o.push(i); }
       for (const [a, free] of box) { const t = total(X, free, y, y); if (t.cost >= 5000) extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, ...before(free), sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || '' }); }
     }
     for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, ...before(o.l), sib: sib.get(o.l[0]) || null, name: o.nm });

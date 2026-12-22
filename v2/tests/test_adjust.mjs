@@ -301,3 +301,16 @@ test('시트는 여성 · ACC뿐인데 로우에 통합 · 골프 · 키즈 그�
     assert.ok(T.caps.find(c => c.pno === '900003').spent - build().caps.find(c => c.pno === '900003').spent >= 40000);
   }
 });
+
+test('로우에 시트와 똑같은 하위캠페인명이 있으면 구분이 안 적힌 같은 기획전 캠페인은 그 행에 넣지 않는다', () => {
+  // 소재 이름에 '여성'이 들어 있어도 하위캠페인명이 '패밀리세일'이면 '패밀리세일(여성)'이 아니다
+  for (const src of ['E영업/광고주직접정산', '거래액확대-실적구분']) for (const f0 of ['sub', 'camp']) {
+    const w = F.raw(), add = (k, v) => { let i = w.dims[k].indexOf(v); if (i < 0) i = w.dims[k].push(v) - 1; return i; }, a = w.dims.afn.indexOf('브랜드여성(ADID)'), pr = w.dims.pr.indexOf('모먼트'), n = w.n;
+    w.dims.src = w.dims.src.map(v => (/^E영업/.test(v) ? src : v));
+    for (let i = 0; i < n; i++) if (w.f.afn[i] === a && w.f.pr[i] === pr) { for (const k in w.f) w.f[k].push(w.f[k][i]); const j = w.f.d.length - 1; w.f.sub[j] = add('sub', '패밀리세일'); w.f.cost[j] = 84000; }
+    if (f0 === 'camp') { w.dims.camp = w.dims.sub.slice(); w.f.camp = w.f.sub.slice(); w.dims.sub = ['']; w.f.sub = w.f.sub.map(() => 0); }
+    w.n = w.f.d.length; const T = build({ X: A.indexRaw(C.prepare(w)) }), k = ['K06', 'K07'].map(id => T.scope.find(r => r.id === id));
+    assert.deepEqual(k.map(r => r.t1.cost), [90000, 60000], src + f0); assert.ok(k.every(r => !r.mates && !r.sig.includes('과소진')));
+    const x = T.linked.extra.find(e => e.sib && e.product === '디스플레이'); assert.equal(x.cost, 84000); assert.equal(x.src, 'e영업'); assert.equal(x.name, '패밀리세일');
+  }
+});
