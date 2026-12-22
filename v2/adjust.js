@@ -693,7 +693,6 @@
       if (r.sig.includes('UV 끊김')) add(2, 'UV 끊김', `${r.id} ${label(r)}: ${md(T.y)} 클릭 ${won(r.t1.clk)} · UV ${won(r.t1.uv)}. 랜딩 주소와 AF코드를 확인해 주세요.`);
       if (r.sig.includes('과소진') && (!r.mates || r.mates[0] === r)) add(2, '과소진', r.mates ? `${r.mates.map(q => q.id).join(' + ')} ${label(r)} 외: 합친 세팅 ${won(r.mixY.set)}원, 합친 소진 ${won(r.mixY.cost)}원 (${Math.round(r.burn)}%).` : `${r.id} ${label(r)}: 세팅 ${won(r.setY)}원, 소진 ${won(r.t1.cost)}원 (${Math.round(r.burn)}%).`);
       if (r.state === 'off' && T.y >= T.mon && r.t1.cost >= 5000 && !(r.mates && r.mates.some(q => q.state === 'run'))) add(1, '꺼진 그룹에서 소진', `${r.id} ${label(r)}: ${md(T.y)} ${won(r.t1.cost)}원 소진.`);
-      if (r.fixed && r.state === 'run' && r.endN != null && r.endN <= Math.max(T.to - 1, T.apply + 1) && r.endN < T.end) add(0, '종료 임박', `${r.id} ${label(r)}: ${md(r.endN)}까지.`);
     }
     for (const c of T.caps) {
       if (!c.total && c.rows.some(r => r.state === 'run' || r.state === 'wait')) { add(2, '총액 없음', `${c.src} 기획전 ${c.pno} ${c.name}: A열에 총액이 없어 한도를 확인할 수 없습니다.`); continue; }

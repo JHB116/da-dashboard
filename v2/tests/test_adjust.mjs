@@ -270,6 +270,7 @@ test('인스타그램: 시트는 e영업인데 로우 비용출처가 거래액�
 test('이번 주 시트에 없는 집행: 지난주부터 돌던 것과 새로 잡힌 것을 나누고, 아직 소진 중이면 알린다', () => {
   const x = build().linked.extra.find(e => e.pno === '900088'); assert.ok(x.old); assert.equal(x.avg, 30000);
   assert.ok(build().alerts.some(a => a.title === '지난주 기획전이 아직 소진 중' && a.text.includes('30,000원')));
+  assert.ok(!build().alerts.some(a => a.title === '종료 임박'));
   const w = F.raw(), last = w.dates.length - 1, k = w.dims.pno.indexOf('900088'); w.f.cost = w.f.cost.map((c, i) => (w.f.pno[i] === k && w.f.d[i] !== last ? 0 : c));
   const T = build({ X: A.indexRaw(C.prepare(w)) }); assert.equal(T.linked.extra.find(e => e.pno === '900088').old, false); assert.ok(!T.alerts.some(a => a.title === '지난주 기획전이 아직 소진 중'));
   // 로우가 지난주 일요일까지면 지난주 집행이 보이는 것이 당연하므로 알리지 않는다
