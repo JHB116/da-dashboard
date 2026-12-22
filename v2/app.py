@@ -6,6 +6,7 @@ dashboard.html 을 화면 가득 띄운다. 실적 데이터는 저장소에도 
   화면에 끌어다 놓는다 → 이 브라우저(IndexedDB)에 날짜 단위로 합쳐 저장. 서버는 원천을 받지 않아 메모리가 거의 들지 않는다.
 - 리뷰 메모: 처음엔 화면의 규칙 기반 초안. Gemini 키(Streamlit Secrets 의 GEMINI_API_KEY)가 있으면 '초안 다시 쓰기'를 눌렀을 때만 서버가 Gemini 로 쓴다.
   Gemini 에는 화면이 계산한 요약 숫자만 보낸다.
+- 예산시트: 화면(캠페인 조정)이 넘긴 구글 시트 링크를 서버가 대신 내려받아 그 주차 탭만 돌려준다(budget_sheet.py). 저장하지 않는다.
 기존 대시보드(저장소 루트 dashboard.py)와는 따로 배포한다.
 """
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
+import budget_sheet as bs
 import gemini_memo as gm
 
 ROOT = Path(__file__).resolve().parent
@@ -50,7 +52,7 @@ stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', *SCRIPTS))
 request = DASHBOARD(
     html=page(stamp), pageStamp='|'.join(map(str, stamp)),
     gemini={'configured': bool(api_key), 'model': st.session_state.get('gemini_model', model)},
-    memoResponse=st.session_state.get('memo_response'),
+    memoResponse=st.session_state.get('memo_response'), sheetResponse=st.session_state.get('sheet_response'),
     key='da-dashboard-v2', default=None,
 )
 if isinstance(request, dict) and request.get('type') == 'gemini_memo' and request.get('id'):
@@ -65,4 +67,16 @@ if isinstance(request, dict) and request.get('type') == 'gemini_memo' and reques
             resp = {'id': rid, 'key': request.get('key'), 'ok': False, 'message': str(e)}
         st.session_state['memo_last_id'] = rid
         st.session_state['memo_response'] = resp
+        st.rerun()
+if isinstance(request, dict) and request.get('type') == 'budget_sheet' and request.get('id'):
+    rid = str(request['id'])[:100]
+    if rid != st.session_state.get('sheet_last_id'):
+        resp = {'id': rid, 'apply': str(request.get('apply', ''))[:10]}
+        try:
+            tab, text = bs.fetch(request.get('link', ''), request.get('apply', ''))
+            resp.update(ok=True, tab=tab, text=text)
+        except bs.SheetError as e:
+            resp.update(ok=False, message=str(e))
+        st.session_state['sheet_last_id'] = rid
+        st.session_state['sheet_response'] = resp
         st.rerun()
