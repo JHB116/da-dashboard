@@ -256,8 +256,8 @@ test('인스타그램: 시트는 e영업인데 로우 비용출처가 거래액�
     w.n = w.f.d.length; return A.indexRaw(C.prepare(w)); })();
   const row = (t, sum) => [sum, 'e영업', '인스타그램', '이미지', `패밀리세일(${t})`, `패밀리세일(${t})`, '', '900003', '집행중', ['50,000']];
   const T = build({ X }, F.sheet([...F.ROWS, row('여성', '350,000'), row('ACC', '350,000')])), g = t => T.scope.find(r => r.media === '인스타그램' && r.grp === `패밀리세일(${t})`);
-  assert.equal(g('여성').via, 'pno'); assert.equal(g('여성').t1.cost, 90000); assert.equal(g('ACC').t1.cost, 60000);        // 어느 쪽인지 모르는 남성은 두 행에 함께 보이고 표시된다
-  assert.ok(g('여성').shared); assert.ok(!T.linked.extra.some(x => x.pno === '900003')); assert.ok(T.linked.extra.some(x => x.pno === '900088'));
+  assert.equal(g('여성').via, 'pno'); assert.equal(g('여성').t1.cost, 70000); assert.equal(g('ACC').t1.cost, 40000);        // 시트에 없는 남성은 어느 행에도 넣지 않고 따로 알린다
+  assert.ok(!g('여성').shared); assert.deepEqual(T.linked.extra.filter(x => x.pno === '900003').map(x => [x.name, x.src, x.cost]), [['세일시즌_이미지_남성', 'e영업', 20000]]); assert.ok(T.linked.extra.some(x => x.pno === '900088'));
   // 시트대로 e영업으로 본다: 거래액확대에서 쓴 돈(SNS 월 목표 · 인스타그램)에서 빠지고 e영업 총액에는 한 번만 들어간다
   const T0 = build({}, F.sheet()), sp = (t, k) => t.months.SNS.bySrc[k].cost;
   assert.equal(sp(T, '거래액확대'), sp(T0, '거래액확대')); assert.equal(T.months.SNS.spent, T0.months.SNS.spent); assert.equal(T.pools.인스타그램.spent, T0.pools.인스타그램.spent);
@@ -288,4 +288,16 @@ test('같은 기획전의 여성 · ACC: 로우 이름으로 가르고, 못 가�
   assert.deepEqual([w.t1.cost, c.t1.cost], [150000, 150000]); assert.deepEqual(w.mates.map(r => r.id), ['K06', 'K07']); assert.equal(Math.round(w.burn), 79); assert.equal(Math.round(c.burn), 79);
   assert.ok(!w.sig.includes('과소진') && !t.alerts.some(a => a.title === '과소진')); assert.deepEqual(w.mixY.names.sort(), ['시즌_A(ADID)', '시즌_B(ADID)']); assert.match(A.prompt(t), /K06\+K07와 섞여 있음/);
   assert.equal(t.caps.find(x => x.pno === '900003').spent, T('시즌_여성', '시즌_ACC').caps.find(x => x.pno === '900003').spent);
+});
+
+test('시트는 여성 · ACC뿐인데 로우에 통합 · 골프 · 키즈 그룹이 더 있으면 옆 행에 더하지 않고 따로 보여 준다', () => {
+  for (const src of ['E영업/광고주직접정산', '거래액확대-실적구분']) {
+    const w = F.raw(), add = (k, v) => { let i = w.dims[k].indexOf(v); if (i < 0) i = w.dims[k].push(v) - 1; return i; }, nm = t => `M카카오모먼트_패밀리세일(${t})_1`;
+    const a = w.dims.afn.indexOf('브랜드여성(ADID)'), pr = w.dims.pr.indexOf('모먼트'), n = w.n; w.dims.afn = w.dims.afn.map(v => ({ '브랜드여성(ADID)': nm('여성/ADID'), '브랜드ACC(ADID)': nm('ACC/ADID') }[v] || v)); w.dims.sub = w.dims.sub.map(v => (/^패밀리세일/.test(v) ? '패밀리세일' : v)); w.dims.src = w.dims.src.map(v => (/^E영업/.test(v) ? src : v));
+    for (let i = 0; i < n; i++) if (w.f.afn[i] === a && w.f.pr[i] === pr) for (const [t, c, s] of [['통합/관심사', 40000, '신규고객확대'], ['골프/ADID', 25000, src], ['키즈/ADID', 15000, src]]) { for (const k in w.f) w.f[k].push(w.f[k][i]); const j = w.f.d.length - 1; w.f.afn[j] = add('afn', nm(t)); w.f.src[j] = add('src', s); w.f.cost[j] = c; }
+    w.n = w.f.d.length; const T = build({ X: A.indexRaw(C.prepare(w)) }), g = id => T.scope.find(r => r.id === id), ex = T.linked.extra.filter(x => x.sib && x.product === '디스플레이');
+    assert.deepEqual([g('K06').t1.cost, g('K07').t1.cost, g('K06').mates], [90000, 60000, null], src); assert.ok(!T.alerts.some(x => x.title === '과소진'));
+    assert.ok(['골프', '키즈'].every(t => ex.some(x => x.name.includes(t) && x.src === 'e영업' && x.sib.join() === 'K06,K07')), src); assert.ok(T.alerts.some(x => x.title === '시트에 없는 그룹이 소진 중' && x.text.includes('골프')));
+    assert.ok(T.caps.find(c => c.pno === '900003').spent - build().caps.find(c => c.pno === '900003').spent >= 40000);
+  }
 });

@@ -177,15 +177,29 @@
     for (const t of texts) { const v = igSame(sq(t).toLowerCase()), hit = rs.filter((r, j) => tags[j].some(x => v.includes(x))); if (hit.length && hit.length < rs.length) return hit; }
     return rs;
   }
+  // 시트 행이 (여성) · (ACC)로 나뉜 기획전에서, 로우의 구분이 그 어느 것도 아닌 그룹(예: 행사(골프/ADID))은 시트에 없는 그룹이다.
+  // 이름의 앞부분이 같고 끝 구분만 다른 로우가 시트 행과 맞을 때만 그렇게 본다. 아니면 소재 이름일 수 있어 예전처럼 둔다
+  function labelOf(v) {
+    const t = igSame(sq(v).toLowerCase()).replace(/_\d+$/, ''), m = /^(.*)\(([^()\/]+)\/[^()]*\)$/.exec(t); if (m) return [m[1], m[2]];
+    const u = t.replace(/\([^()]*\)$/, ''), k = u.lastIndexOf('_'); return k > 0 ? [u.slice(0, k), u.slice(k + 1)] : null;
+  }
+  function strays(X, rs) {
+    const tags = rs.map(igTag); if (!rs.length || tags.some(t => t.length < 2) || !rs[0].pno) return () => false;
+    const { media, pno } = rs[0], F = ['afn', 'sub'], ok = v => tags.some(t => v.includes(t) || (v.length > 1 && t.includes(v))), pre = new Set(), seen = new Set();
+    for (const [k, l] of X.by) { const q = k.split('|'); if (q[0] !== media || q[3] !== pno) continue; for (const i of l) for (const f of F) { const id = X.at(f, i), sk = f + id; if (seen.has(sk)) continue; seen.add(sk); const b = labelOf(X.lab[f][id] || ''); if (b && ok(b[1])) pre.add(f + b[0]); } }
+    return i => { const n = F.map(f => X.lab[f][X.at(f, i)] || ''); return !n.some(v => tags.some(t => igSame(sq(v).toLowerCase()).includes(t))) && F.some((f, j) => { const b = labelOf(n[j]); return b && pre.has(f + b[0]) && !ok(b[1]); }); };
+  }
   // 시트 행 ↔ 로우: 매체 · 상품 · 비용출처 · 기획전번호. 같은 키의 행이 여럿이면 타겟 표기 · 하위캠페인명 · 그룹 이름으로 가른다
   function link(X, rows) {
     const groups = new Map();
-    for (const r of rows) { r.idx = []; r.shared = false; r.via = ''; if (!r.scope || r.media === IG) continue; const k = [r.media, r.product, r.src, r.pno].join('|'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    for (const r of rows) { r.idx = []; r.left0 = null; r.shared = false; r.via = ''; if (!r.scope || r.media === IG) continue; const k = [r.media, r.product, r.src, r.pno].join('|'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     for (const [k, rs] of groups) {
       const l = X.by.get(k) || [];
-      if (rs.length === 1) { rs[0].idx = l.slice(); continue; }
+      const stray = strays(X, rs), left = i => { for (const r of rs) (r.left0 = r.left0 || []).push(i); };
+      if (rs.length === 1) { for (const i of l) if (stray(i)) left(i); else rs[0].idx.push(i); continue; }
       const memo = new Map();
       for (const i of l) {
+        if (stray(i)) { left(i); continue; }
         const mk = [X.at('afn', i), X.at('sub', i), X.at('camp', i)].join('|');
         let to = memo.get(mk);
         if (!to) {
@@ -208,11 +222,13 @@
   // 위에서 못 이은 행: 시트의 다른 행이 쓰지 않는 로우 가운데 ① 기획전번호가 같고 비용출처만 다른 것 ② 기획전번호는 다르지만 그룹 이름 · 타겟 · 비용출처가 같은 것(기획전을 바꿔 가며 계속 도는 그룹)
   function linkLoose(X, rs, taken) {
     if (!rs.length) return;
+    const strayOf = new Map(); for (const r of rs) { const k = [r.media, r.product, r.pno].join('|'); if (!strayOf.has(k)) { const g = rs.filter(q => [q.media, q.product, q.pno].join('|') === k); strayOf.set(k, { g, f: strays(X, g) }); } }
     const memo = new Map(), one = rs.map(() => []), two = rs.map(() => []), names = rs.map(r => [core(r.grp), core(r.sub)].filter(x => x.length > 1)), tgs = rs.map(r => tgOf(r.grp));
     for (const [k, l] of X.by) {
       if (taken.has(k)) continue;
-      const [m, p, s, pno] = k.split('|'), cand = rs.map((r, j) => j).filter(j => rs[j].media === m && rs[j].product === p && (rs[j].pno === pno || rs[j].src === s)); if (!cand.length) continue;
+      const [m, p, s, pno] = k.split('|'), cand = rs.map((r, j) => j).filter(j => rs[j].media === m && rs[j].product === p && (rs[j].pno === pno || rs[j].src === s)), own = strayOf.get([m, p, pno].join('|')); if (!cand.length) continue;
       for (const i of l) {
+        if (own && own.f(i)) { for (const r of own.g) (r.left0 = r.left0 || []).push(i); continue; }
         const ids = [X.at('afn', i), X.at('sub', i), X.at('camp', i)], mk = k + ids.join('|'); let to = memo.get(mk);
         if (!to) {
           const nm = [X.lab.afn[ids[0]], X.lab.sub[ids[1]], X.lab.camp[ids[2]]].map(v => v || ''), all = `_${nm.map(v => sq(v).replace(/\([^)]*\)/g, '')).join('_').toLowerCase()}_`, tg = nm.map(tgOf).find(Boolean) || '';
@@ -240,7 +256,9 @@
     for (const [k, l] of X.by) {
       const [m, p, s, pno] = k.split('|'); if (m !== IG) continue;
       const cand = rs.filter(r => (r.src === s || (r.pno && r.pno === pno)) && (p === '기타' || !productOf(IG, r.product) || r.product === p || (r.pno && r.pno === pno))); if (!cand.length) continue;
+      const mine = cand.filter(r => r.pno && r.pno === pno), stray = strays(X, mine);
       for (const i of l) {
+        if (stray(i)) { for (const r of mine) (r.left0 = r.left0 || []).push(i); continue; }
         const ids = [X.at('afn', i), X.at('sub', i), X.at('camp', i)], mk = k + ids.join('|'); let to = memo.get(mk);
         if (!to) {
           const all = sq(['afn', 'sub', 'camp'].map((n, j) => X.lab[n][ids[j]] || '').join('|')).toLowerCase().replace(/[_\-·]/g, '');
@@ -261,7 +279,7 @@
   // 원본은 그대로 두고 조정 화면의 색인만 바꾼다. 로우가 고쳐지면 바꿀 것이 없어진다
   function asSheet(X, rows) {
     const to = new Map(), put = (m, k, i) => { let l = m.get(k); if (!l) m.set(k, l = []); l.push(i); };
-    for (const r of rows) if (r.via === 'pno' && !POOL.includes(r.src)) for (const i of r.idx) to.set(i, r.src);
+    for (const r of rows) if (!POOL.includes(r.src)) for (const i of [...(r.via === 'pno' ? r.idx : []), ...(r.left0 || [])]) to.set(i, r.src);      // 시트에 없는 그룹도 같은 기획전이면 시트의 비용출처로
     if (!to.size) return X;
     const by = new Map(), sns = new Map();
     for (const [k, l] of X.by) { const q = k.split('|'), pool = POOL.includes(q[2]); for (const i of l) put(by, pool && to.has(i) ? [q[0], q[1], to.get(i), q[3]].join('|') : k, i); }
@@ -560,9 +578,14 @@
     for (const x of bad) x.r.hint = x.hint;
     // 이번 주 시트에 없는 집행이 지난주부터 돌던 것인지. avg = 지난주 하루 평균(돈을 쓴 날 기준)
     const w0 = T.mon, before = l => { const t = total(X, l, w0 - 7, w0 - 1); return { old: t.cost > 0, avg: t.days ? t.cost / t.days : 0 }; };
-    const keys = new Set(scope.map(r => [r.media, r.product, r.src, r.pno].join('|'))), extra = [], loose = new Set(scope.flatMap(r => (r.via ? r.idx : [])));
-    for (const [k, l] of X.by) if (!keys.has(k) && !k.startsWith(IG)) { const free = l.filter(i => !loose.has(i)), t = total(X, free, y, y); if (t.cost >= 5000) { const [m, p, s, n] = k.split('|'); extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, ...before(free), name: X.lab.sub[X.at('sub', l[l.length - 1])] || '' }); } }
-    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, ...before(o.l), name: o.nm });
+    const extra = [], linked = new Set(scope.flatMap(r => r.idx)), sib = new Map();      // sib: 같은 기획전의 다른 그룹은 시트에 있는 로우 → 그 행들
+    for (const r of scope) for (const i of r.left0 || []) sib.set(i, [...(sib.get(i) || []), r.id]);
+    for (const [k, l] of X.by) if (!k.startsWith(IG)) {
+      const [m, p, s, n] = k.split('|'), box = new Map();
+      for (const i of l) if (!linked.has(i)) { const a = sib.has(i) ? (X.lab.afn[X.at('afn', i)] || X.lab.sub[X.at('sub', i)] || '').replace(/_\d+$/, '') : ''; let o = box.get(a); if (!o) box.set(a, o = []); o.push(i); }
+      for (const [a, free] of box) { const t = total(X, free, y, y); if (t.cost >= 5000) extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, ...before(free), sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || '' }); }
+    }
+    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, ...before(o.l), sib: sib.get(o.l[0]) || null, name: o.nm });
     extra.sort((a, b) => b.cost - a.cost);
     const ok = need.filter(r => r.idx.length).length;
     return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, shared: scope.filter(r => r.shared && r.state === 'run'), other: [...X.other].map(([name, cost]) => ({ name, cost })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
@@ -667,7 +690,9 @@
     }
     const gid = new Map(); for (const r of T.scope) if (r.gid) gid.set(r.gid, [...(gid.get(r.gid) || []), r]);
     for (const [g, l] of gid) if (new Set(l.map(r => r.product)).size > 1) add(0, '그룹ID 중복', `${g}가 ${l.map(r => `${r.id} ${r.product}`).join(', ')}에 똑같이 적혀 있습니다.`);
-    const late = T.y >= T.mon ? T.linked.extra.filter(x => x.old) : [];
+    const part = T.y >= T.mon ? T.linked.extra.filter(x => x.sib) : [];
+    if (part.length) add(1, '시트에 없는 그룹이 소진 중', `시트에 있는 기획전인데 그룹 행이 없는 ${part.length}건이 ${md(T.y)}에 ${won(sum(part, x => x.cost))}원을 썼습니다: ${part.slice(0, 5).map(x => `${x.name} ${won(x.cost)}원`).join(', ')}. 켜 둘 그룹이면 시트에 행을 넣고, 아니면 매체에서 꺼졌는지 확인해 주세요.`);
+    const late = T.y >= T.mon ? T.linked.extra.filter(x => x.old && !x.sib) : [];
     if (late.length) add(1, '지난주 기획전이 아직 소진 중', `이번 주 시트에 없는 ${late.length}건이 ${md(T.y)}에 ${won(sum(late, x => x.cost))}원을 썼습니다. 끝난 기획전이면 매체에서 꺼졌는지 확인해 주세요. 아래 목록에 있습니다.`);
     for (const b of T.linked.bad) add(1, '로우와 연결 안 됨', `${b.r.id} ${label(b.r)} (${b.r.src}${b.r.pno ? ' · ' + b.r.pno : ''}): ${b.hint}.`);
     return out.sort((a, b) => b.lv - a.lv);
