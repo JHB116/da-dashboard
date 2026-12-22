@@ -69,6 +69,17 @@
 - DA 로데이터 대조: 26.12.18~20 의 순거래액 · 판매 거래액이 순결제거래액 · 총결제거래액과 날짜 × AF코드별로 1원 미만 차이로 일치.
 - 아직 안 한 것: 기획전별 실구매(광고비 · ROAS 연결), 소재 후보.
 
+### 전체 비교 (가짜 데이터로 구성 중)
+
+DA 실적이 좋거나 나쁠 때 **광고 전체 · LF몰 전체도 같이 그런지** 보는 화면. 계산은 `bench.js`.
+
+- DA 선 = 위쪽 기간 · 비용출처 · 필터를 적용한 DA 로데이터. 비교선 = 비교 데이터(백업의 `bench` 항목, IndexedDB `bench`). 비교 데이터가 없거나 한쪽만 있으면 **없는 쪽을 가짜로 채우고 화면 맨 위에 밝힌다**(가짜 = 실제 DA 규모에 맞춰 만든 임의 값, 26년 9~10월에 몰 전체가 같이 빠지는 구간 포함).
+- 비교선 기본은 **DA 뺀 값끼리**: DA 외 광고 = 광고 전체 − 광고유형 DA · DA(페이먼츠), 광고 외 = 몰 전체 − 광고 전체. '전체 값 그대로'로 바꿀 수 있다. 거래액 기준 순결제 / 총결제.
+- 판정: 기준 기간 전년비(364일 전 같은 요일, DA 가 집행한 날짜만) — DA 와 비교선 차이가 ±3%p 안이면 같은 흐름, 모두 위면 DA만 좋음(전체 하락 속이면 '선방'), 모두 아래면 DA만 나쁨. 광고비 · ROAS 는 광고 선하고만 견준다.
+- 추이(전년비 / 지수 = 첫 기간 100) · DA 비중(광고 전체 중 · 몰 전체 중, 이번 vs 전년) · 요인 분해(거래액 = UV × CR × 객단가, 로그 비율 몫) · 기간별 표(DA 초과 = DA 전년비 − 비교선 전년비).
+- 비교 데이터 형식(날짜별 합계만): `{ v: 1, dates: [...], ad: { 광고유형: { cost, uv, join, tpay, npay, trev, nrev, fp, fpr } }, mall: { 같은 지표 } }`. 같은 날짜는 새 값으로 바뀌고, ad · mall 은 새 백업에 있는 쪽만 바뀐다.
+- 아직 안 한 것: 광고 전체 = 일일보고서 로우 시트를 광고유형별 일자 합계로 만드는 백업 스크립트, LF몰 전체 = 추출 형식 정해지면 읽기.
+
 ### 캠페인 조정
 
 카카오(디스플레이 · 비즈보드) · 네이버(스마트채널 · 홈피드) · 인스타그램(카탈로그 · 이미지 · 동영상)의 거래액확대 · 신규고객확대 · e영업 일예산과 조치를 정하는 화면. **계산은 화면(`adjust.js`), 판단은 Claude** 가 한다. API 는 쓰지 않고 복사 · 붙여넣기로 오간다.
@@ -135,6 +146,7 @@ Streamlit Cloud → New app → 이 저장소 · Branch `main` · **Main file pa
 | `budget_sheet.py` | 예산시트(구글 시트) 받아오기 — 주차 탭 고르기, 읽기만 |
 | `sales.js` | 판매상품 계산(범위 · 순위 · 비교 · 급상승 · 합치기) |
 | `sales.py` | 판매 리스트 읽기 · 합산 (`build_data.py --sales`) |
+| `bench.js` | 전체 비교 계산(DA 외 광고 · 광고 외 · 판정 · 요인 분해 · 가짜 데이터 · 합치기) |
 | `media_mix.py` | 미디어믹스(구글 시트)에서 타겟팅 읽기 |
 | `build_data.py` | 원천 → 백업(.json.gz), 24년 고정, 이어 붙이기, `--targets 목표.xlsx` 로 목표 포함. 로컬 CLI 와 Streamlit 업로드가 같이 쓴다 |
 | `targets.py` | 목표 파일(보고서 엑셀) 읽기 — 기존 `load_targets_from_report` 와 같은 규칙 |
@@ -148,7 +160,7 @@ Streamlit Cloud → New app → 이 저장소 · Branch `main` · **Main file pa
 ```bash
 cd v2
 python -m pytest -q tests          # 기존 dashboard.py 와 숫자 대조 · 24년 고정 · 이어 붙이기
-node --test tests/test_calc.mjs tests/test_adjust.mjs tests/test_sales.mjs   # 산식 · 캠페인 조정 단위 테스트
+node --test tests/test_calc.mjs tests/test_adjust.mjs tests/test_sales.mjs tests/test_bench.mjs   # 산식 · 캠페인 조정 단위 테스트
 python -c "from streamlit.testing.v1 import AppTest; at=AppTest.from_file('app.py'); at.run(); print(at.exception or 'OK')"
 ```
 
