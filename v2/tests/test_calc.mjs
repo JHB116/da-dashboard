@@ -120,3 +120,13 @@ test('병합: 원천 점검(중복 행 · 행 밀림 · 점검 날짜)을 잃지
   assert.deepEqual(q.shift.map(r => r[0]), ['2026-12-03']);          // 12/2 는 새 백업이 다뤄 새 결과(없음)로
   assert.deepEqual(q.dups.map(r => r[0]), ['2026-12-01']);
 });
+
+test('매일 백업에 딸려 온 지난 목표가 새 목표를 덮지 않는다', () => {
+  const row = { dates: ['2026-12-21'], dims: {}, f: { d: [0] }, n: 1 }, tg = (m, at, mm = true) => ({ file: m, at, monthly: { TOTAL: { '2026-10': { spend: 1, rev: 1 }, [m]: { spend: 2, rev: 2 } } }, ...(mm ? { monthly_media: { 포탈: { [m]: { spend: 2, rev: 2 } } } } : {}) });
+  const only = t => ({ format: 'da-dashboard-backup', source: {}, targets: t }), day = t => ({ format: 'da-dashboard-backup', source: { from: '2026-12-21', to: '2026-12-21' }, row, targets: t });
+  let m = C.mergeBackup(C.mergeBackup(null, day(tg('2026-11'))), only(tg('2026-12', '2026-12-22')));
+  assert.equal(m.targets.file, '2026-12'); assert.ok(m.targets.monthly_media.포탈['2026-11'] && m.targets.monthly_media.포탈['2026-12']);
+  m = C.mergeBackup(m, day(tg('2026-11'))); assert.equal(m.targets.file, '2026-12'); assert.ok(m.targets.monthly.TOTAL['2026-12']);
+  m = C.mergeBackup(m, day(tg('2026-12', undefined, false))); assert.ok(m.targets.monthly_media.포탈['2026-12']);          // 옛 배치로 만든 같은 달 목표
+  assert.equal(C.mergeBackup(m, day(tg('2027-01'))).targets.file, '2027-01'); assert.equal(C.mergeBackup(m, only(tg('2026-11'))).targets.file, '2026-11');
+});

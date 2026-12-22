@@ -6,9 +6,12 @@ dashboard.html 을 화면 가득 띄운다. 실적 데이터는 저장소에도 
   화면에 끌어다 놓는다 → 이 브라우저(IndexedDB)에 날짜 단위로 합쳐 저장. 서버는 원천을 받지 않아 메모리가 거의 들지 않는다.
 - 리뷰 메모: 처음엔 화면의 규칙 기반 초안. Gemini 키(Streamlit Secrets 의 GEMINI_API_KEY)가 있으면 '초안 다시 쓰기'를 눌렀을 때만 서버가 Gemini 로 쓴다.
   Gemini 에는 화면이 계산한 요약 숫자만 보낸다.
-- 예산시트: 화면(캠페인 조정)이 넘긴 구글 시트 링크를 서버가 대신 내려받아 그 주차 탭만 돌려준다(budget_sheet.py). 저장하지 않는다.
+- 예산시트 · 미디어믹스: 화면(캠페인 조정)이 넘긴 구글 시트 링크를 서버가 대신 내려받아 그 주차 탭(budget_sheet.py) · 타겟팅 내역(media_mix.py)만 돌려준다. 저장하지 않는다.
+- 목표 파일: 화면에 끌어다 놓은 엑셀을 서버가 읽어 목표 숫자만 돌려준다(targets.py). 저장하지 않는다.
 기존 대시보드(저장소 루트 dashboard.py)와는 따로 배포한다.
 """
+import base64
+import datetime as dt
 from pathlib import Path
 
 import streamlit as st
@@ -16,6 +19,8 @@ import streamlit.components.v1 as components
 
 import budget_sheet as bs
 import gemini_memo as gm
+import media_mix as mm
+import targets as tgm
 
 ROOT = Path(__file__).resolve().parent
 SCRIPTS = ('calc.js', 'adjust.js')      # dashboard.html 이 <script src="…"></script> 로 부르는 파일들
@@ -48,13 +53,13 @@ def page(stamp):
 
 
 api_key, model = gm.load_config(st.secrets)
-sheet_link = bs.default_link(st.secrets)
+sheet_link, mix_link = bs.default_link(st.secrets), mm.default_link(st.secrets)
 stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', *SCRIPTS))
 request = DASHBOARD(
     html=page(stamp), pageStamp='|'.join(map(str, stamp)),
     gemini={'configured': bool(api_key), 'model': st.session_state.get('gemini_model', model)},
     memoResponse=st.session_state.get('memo_response'), sheetResponse=st.session_state.get('sheet_response'),
-    sheetDefault=bool(sheet_link),      # 링크 자체는 화면에 보내지 않는다
+    sheetDefault=bool(sheet_link), mixDefault=bool(mix_link),      # 링크 자체는 화면에 보내지 않는다
     key='da-dashboard-v2', default=None,
 )
 if isinstance(request, dict) and request.get('type') == 'gemini_memo' and request.get('id'):
@@ -70,13 +75,35 @@ if isinstance(request, dict) and request.get('type') == 'gemini_memo' and reques
         st.session_state['memo_last_id'] = rid
         st.session_state['memo_response'] = resp
         st.rerun()
-if isinstance(request, dict) and request.get('type') == 'budget_sheet' and request.get('id'):
+
+
+def read_targets(req):
+    """끌어다 놓은 목표 엑셀(base64) → 목표 JSON"""
+    try:
+        body = base64.b64decode(str(req.get('data') or ''), validate=True)
+        tg = tgm.parse_targets(body, str(req.get('name') or '목표 파일')[:200])
+        ok = any(tgm.count(tg))
+    except Exception as e:  # noqa: BLE001 - 다른 양식의 엑셀은 읽는 곳마다 다른 예외를 낸다
+        raise bs.SheetError('목표 파일로 읽지 못했습니다. 월TOTAL요약(누계) 시트가 있는 목표 엑셀인지 확인해 주세요') from e
+    if not ok:
+        raise bs.SheetError('이 엑셀에서 목표를 찾지 못했습니다. 월TOTAL요약(누계) 시트가 있는 목표 엑셀인지 확인해 주세요')
+    tg['at'] = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+    return {'targets': tg}
+
+
+def read_budget(req):
+    tab, text = bs.fetch(req.get('link') or sheet_link, req.get('apply', ''))
+    return {'tab': tab, 'text': text}
+
+
+SERVE = {'budget_sheet': read_budget, 'targets': read_targets,
+         'media_mix': lambda req: {'mix': mm.fetch(req.get('link') or mix_link, req.get('apply', ''))}}
+if isinstance(request, dict) and request.get('type') in SERVE and request.get('id'):
     rid = str(request['id'])[:100]
     if rid != st.session_state.get('sheet_last_id'):
         resp = {'id': rid, 'apply': str(request.get('apply', ''))[:10]}
         try:
-            tab, text = bs.fetch(request.get('link') or sheet_link, request.get('apply', ''))
-            resp.update(ok=True, tab=tab, text=text)
+            resp.update(ok=True, **SERVE[request['type']](request))
         except bs.SheetError as e:
             resp.update(ok=False, message=str(e))
         st.session_state['sheet_last_id'] = rid

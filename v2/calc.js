@@ -336,11 +336,21 @@
   //  - add 가 24년 파일(lock 있음): base 의 고정 구간(~lock) 전체와 add 의 날짜를 add 로 교체
   //  - base 에 고정 구간이 있으면: add 의 그 구간 날짜는 버린다(24년 파일 값 유지)
   //  - 그 외: add 에 있는 날짜는 교체, 나머지는 base 유지
-  // 백업에 같이 담는 목표(보고서 엑셀) · 리뷰 메모 — 새 쪽 목표가 이기고, 메모는 최근 수정본
+  // 목표: 목표만 담은 파일은 일부러 넣은 것이라 그대로 바꾼다. 매일 백업에 딸려 온 목표는 더 새것일 때만 바꾼다(PC에 남은 지난달 목표가 새 목표를 덮지 않게)
+  // 한쪽에만 있는 달은 남긴다
+  function mergeTargets(a, b, only) {
+    if (!a || !b) return b || a || null;
+    const last = t => Object.values(t.monthly || {}).flatMap(o => Object.keys(o || {})).sort().pop() || '';
+    const newer = only || (a.at && b.at ? b.at >= a.at : last(a) !== last(b) ? last(b) > last(a) : !!b.at || !a.at), w = newer ? b : a, l = newer ? a : b, out = { ...l, ...w };
+    for (const k of ['monthly', 'monthly_media']) if (l[k] || w[k]) { const o = out[k] = { ...(w[k] || {}) }; for (const [g, v] of Object.entries(l[k] || {})) o[g] = { ...v, ...(o[g] || {}) }; }
+    for (const k of ['weekly', 'weekly_rows']) if (l[k] || w[k]) out[k] = { ...(l[k] || {}), ...(w[k] || {}) };
+    return out;
+  }
+  // 백업에 같이 담는 목표(보고서 엑셀) · 리뷰 메모 — 메모는 최근 수정본
   function extras(base, add) {
     const memos = { ...((base && base.memos) || {}) };
     for (const [k, v] of Object.entries((add && add.memos) || {})) if (!memos[k] || (v.ts || 0) >= (memos[k].ts || 0)) memos[k] = v;
-    return { targets: (add && add.targets) || (base && base.targets) || null, memos };
+    return { targets: mergeTargets(base && base.targets, add && add.targets, !!add && !add.row), memos };
   }
   function mergeBackup(base, add) {
     if (!base || !base.row) return base && add ? { ...(add.row ? add : base), ...extras(base, add) } : add;   // 목표만 먼저 넣은 경우도 목표 유지
