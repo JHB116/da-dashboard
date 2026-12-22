@@ -314,3 +314,13 @@ test('로우에 시트와 똑같은 하위캠페인명이 있으면 구분이 �
     const x = T.linked.extra.find(e => e.sib && e.product === '디스플레이'); assert.equal(x.cost, 84000); assert.equal(x.src, 'e영업'); assert.equal(x.name, '패밀리세일');
   }
 });
+
+test('행마다 오늘 예상 ROAS: 합치면 예상 실적의 오늘 마감과 같다', () => {
+  const text = '매체명\t상품명\t비용출처\t기획전 번호\tAF코드이름\t순결제거래액\n카카오\t모먼트\t거래액확대\t900001\t가을여성(ADID)\t400,000';
+  for (const today of [null, { date: '2026-12-22', hour: 12, text }]) {
+    const T = build(today ? { today } : {}), rs = T.scope.filter(r => r.media === '카카오' && A.POOL.includes(r.src)), l = rs.map(r => A.todayOf(T, r, q => q.cur)).filter(Boolean), f = A.forecast(T, r => r.cur).find(x => x.name === '카카오').today;
+    assert.ok(Math.abs(l.reduce((a, x) => a + x.cost, 0) - f.cost) < 1); assert.ok(Math.abs(l.reduce((a, x) => a + x.nrev, 0) - f.nrev) < 1);
+    const k1 = rs.find(r => r.id === 'K01'), x = A.todayOf(T, k1, q => q.cur); assert.equal(x.live, !!today); if (today) assert.ok(x.nrev > 400000 && x.roas > k1.k7.roas); else assert.ok(Math.abs(x.roas - k1.rev * 100) < 0.01);
+    assert.equal(A.todayOf(T, k1, () => 0) === null, !today || !T.now.hasCost);
+  }
+});

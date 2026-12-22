@@ -644,6 +644,12 @@
     const so = F.now.hasCost ? (w ? w.cost : 0) : base * F.now.hour / 24, cost = Math.max(so, base);
     return { cost, nrev: (w ? w.nrev : 0) + (cost - so) * r.rev, so };
   }
+  // 행마다 오늘 마감 예상 {cost, nrev, roas, live: 당일 실적이 들어갔는지}. 오늘 쓸 돈이 없는 행은 null
+  function todayOf(T, r, val) {
+    const v = val ? val(r) : r.cur, keep = T.D < T.apply || v == null || v === r.cur || r.state === 'wait' || r.state === 'done';      // 바꾸지 않은 행은 시트 세팅
+    const set = keep ? (r.state === 'off' ? 0 : planOn(T.sheet, r, T.D)) : r.fixed && r.endN != null && T.D > r.endN ? 0 : v, x = dayEnd(T.F, r, set);
+    return x.cost > 0 ? { cost: x.cost, nrev: x.nrev, roas: x.nrev / x.cost * 100, live: !!(T.now && r.now) } : null;
+  }
   // 오늘 · 이번 주 · 이달 예상 실적 (거래액확대 + 신규고객확대). val(r) = 적용일부터의 하루 금액
   function forecast(T, val, add = []) {
     const { X, F, sheet, lastN, D, apply, end, mon } = T, ym = C.iso(D).slice(0, 8), ms = C.dnum(ym + '01'), me = ms + C.monthDays(+ym.slice(0, 4), +ym.slice(5, 7)) - 1;
@@ -943,7 +949,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, spanName, indexRaw, SPANS, spanOf, sums, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, indexRaw, SPANS, spanOf, sums, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
