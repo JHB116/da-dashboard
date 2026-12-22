@@ -223,23 +223,25 @@
 
   // 인스타그램: 기획전번호가 같으면 그 행, 번호가 없는 행(카탈로그 등)은 이름이 들어 있는 로우. 소재 형태를 양쪽 다 알면 같아야 한다
   const igCore = v => core(v).replace(/카탈로그|catalog|dpa|[_\-·]/gi, '');
+  const igSame = v => v.replace(/잡화|액세서리|악세서리/g, 'acc');           // 시트의 (ACC) = 로우의 _잡화
+  const igTag = r => { for (const v of [r.sub, r.grp]) { const m = /\(([^)]+)\)/.exec(v || ''); if (m && !/adid|관심사/i.test(m[1])) return igSame(sq(m[1]).toLowerCase()); } return ''; };
   function linkIg(X, rows) {
     const rs = rows.filter(r => r.scope && r.media === IG), used = new Set(), memo = new Map();
     for (const [k, l] of X.by) {
       const [m, p, s, pno] = k.split('|'); if (m !== IG) continue;
-      const cand = rs.filter(r => r.src === s && (p === '기타' || !productOf(IG, r.product) || r.product === p || (r.pno && r.pno === pno))); if (!cand.length) continue;
+      const cand = rs.filter(r => (r.src === s || (r.pno && r.pno === pno)) && (p === '기타' || !productOf(IG, r.product) || r.product === p || (r.pno && r.pno === pno))); if (!cand.length) continue;
       for (const i of l) {
         const ids = [X.at('afn', i), X.at('sub', i), X.at('camp', i)], mk = k + ids.join('|'); let to = memo.get(mk);
         if (!to) {
           const all = sq(['afn', 'sub', 'camp'].map((n, j) => X.lab[n][ids[j]] || '').join('|')).toLowerCase().replace(/[_\-·]/g, '');
           const sc = cand.map(r => {
-            const hit = [...new Set([igCore(r.grp), igCore(r.sub)])].filter(x => x.length > 1 && all.includes(x)), full = sq(r.grp).toLowerCase().replace(/[_\-·]/g, ''), n = Math.max(0, ...hit.map(x => x.length)) + (full.length > 1 && all.includes(full) ? 0.5 : 0);      // (여성) · (ACC)까지 같은 쪽을 먼저
-            if (r.pno && pno) return r.pno === pno ? 100 + n : n >= 4 ? n : 0;            // 번호가 달라도 행사 이름이 같으면 잇는다
+            const hit = [...new Set([igCore(r.grp), igCore(r.sub)])].filter(x => x.length > 1 && all.includes(x)), full = sq(r.grp).toLowerCase().replace(/[_\-·]/g, ''), n = Math.max(0, ...hit.map(x => x.length)) + ((full.length > 1 && all.includes(full)) || (igTag(r) && igSame(all).includes(igTag(r))) ? 0.5 : 0);      // (여성) · (ACC)까지 같은 쪽을 먼저
+            if (r.pno && pno) return r.pno === pno ? (r.src === s ? 200 : 100) + n : n >= 4 ? n : 0;            // 번호가 달라도 행사 이름이 같으면 잇는다
             return n;                                              // 긴 이름이 맞은 쪽을 먼저
           });
           const best = Math.max(...sc); to = best > 0 ? cand.filter((r, j) => sc[j] === best) : []; memo.set(mk, to);
         }
-        for (const r of to) { r.idx.push(i); if (to.length > 1) r.shared = true; }
+        for (const r of to) { r.idx.push(i); if (r.src !== s) r.via = 'pno'; if (to.length > 1) r.shared = true; }
         if (to.length) used.add(i);
       }
     }

@@ -246,3 +246,19 @@ test('전체 지표 합계는 기간별 광고비와 맞는다', () => {
   const T = build(), r = T.scope.find(x => x.id === 'K03');
   assert.equal(A.sums(T, r.idx, 'd1').cost, r.t1.cost); assert.equal(A.sums(T, r.idx, 'd7').cost, r.t7.cost); assert.equal(A.sums(T, r.idx, 'p7').cost, r.p7.cost); assert.equal(A.sums(T, r.idx, 'all').imp, r.all.imp);
 });
+test('인스타그램: 시트는 e영업인데 로우 비용출처가 거래액확대여도 기획전번호로 잇고, (ACC)는 로우의 잡화와 맞춘다', () => {
+  // 하루 광고비: 여성 70,000 · 잡화 40,000 · 남성 20,000(시트에 따로 없는 구분)
+  const X = (() => { const w = F.raw(), add = (k, v) => { let i = w.dims[k].indexOf(v); if (i < 0) i = w.dims[k].push(v) - 1; return i; };
+    const base = w.dims.sub.indexOf('다른행사'), n = w.n;
+    for (let i = 0; i < n; i++) if (w.f.sub[i] === base) for (const [t, c] of [['여성', 70000], ['잡화', 40000], ['남성', 20000]]) {
+      for (const k in w.f) w.f[k].push(w.f[k][i]); const j = w.f.d.length - 1;
+      w.f.md[j] = add('md', 'FB/IG'); w.f.pr[j] = add('pr', '이미지'); w.f.pno[j] = add('pno', '900003'); w.f.sub[j] = add('sub', `세일시즌_이미지_${t}`); w.f.afn[j] = add('afn', `세일시즌_이미지_${t}`); w.f.cost[j] = c; }
+    w.n = w.f.d.length; return A.indexRaw(C.prepare(w)); })();
+  const row = (t, sum) => [sum, 'e영업', '인스타그램', '이미지', `패밀리세일(${t})`, `패밀리세일(${t})`, '', '900003', '집행중', ['50,000']];
+  const T = build({ X }, F.sheet([...F.ROWS, row('여성', '350,000'), row('ACC', '350,000')])), g = t => T.scope.find(r => r.media === '인스타그램' && r.grp === `패밀리세일(${t})`);
+  assert.equal(g('여성').via, 'pno'); assert.equal(g('여성').t1.cost, 90000); assert.equal(g('ACC').t1.cost, 60000);        // 어느 쪽인지 모르는 남성은 두 행에 함께 보이고 표시된다
+  assert.ok(g('여성').shared); assert.ok(!T.linked.extra.some(x => x.pno === '900003')); assert.ok(T.linked.extra.some(x => x.pno === '900088'));
+  // 시트에 같은 번호의 거래액확대 행이 있으면 그쪽이 먼저다
+  const T2 = build({ X }, F.sheet([...F.ROWS, row('여성', '350,000'), ['', '거래액확대', '인스타그램', '이미지', '세일시즌', '세일시즌', '', '900003', '집행중', ['50,000']]]));
+  assert.equal(T2.scope.find(r => r.grp === '세일시즌').t1.cost, 130000); assert.equal(T2.scope.find(r => r.media === '인스타그램' && r.src === 'e영업').idx.length, 0);
+});
