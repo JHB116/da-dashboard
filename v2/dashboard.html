@@ -1915,7 +1915,7 @@ function adBuild() {
   adCk = AJ.check(adT, adAns, d.st || {});
 }
 const adSimilar = () => cache.adSim || (cache.adSim = AJ.similarFinder(R));
-const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, agency: adDay().agency, similar: adSimilar() });
+const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, agency: adDay().agency, agMap: adDay().agMap, similar: adSimilar() });
 const adPct = v => (v == null || !isFinite(v) ? '–' : Math.round(v) + '%');
 const adWon = v => (v == null || !isFinite(v) ? '–' : AJ.won(v));
 function adEv(list) {
@@ -1940,7 +1940,7 @@ function renderAdjust(main) {
   h += adInputs(T, d);
   if (adErr) h += `<p class="neg">${esc(adErr)}</p>`;
   h += `<div class="ad-in" style="margin-top:8px"><div><label for="adMemo">오늘 메모 (Claude가 우선 반영)</label><textarea id="adMemo" rows="2" placeholder="예: 우먼윈터세일은 수요일 종료, 골프는 재고가 적어 증액 안 함">${esc(d.memo || '')}</textarea></div>
-    <div><label for="adAgency">대행사 코멘트 (Claude가 숫자로 확인해 답변)</label><textarea id="adAgency" rows="4" placeholder="대행사가 보낸 메일이나 메신저 내용을 그대로 붙여넣으세요">${esc(d.agency || '')}</textarea></div>
+    <div><label for="adAgency">대행사 코멘트 (Claude가 숫자로 확인해 답변)</label><textarea id="adAgency" rows="4" placeholder="대행사가 보낸 메일이나 메신저 내용을 그대로 붙여넣으세요. 조정안 표의 행마다 나눠 붙입니다">${esc(d.agency || '')}</textarea></div>
     <div><details><summary>운영 원칙 · 테스트 결과 고치기</summary><textarea id="adPrin" rows="12">${esc(adPrinciples())}</textarea></details>
     <details><summary>참고안 기준값 바꾸기</summary><div style="display:grid;gap:4px;margin-top:4px">${Object.entries(AJ.PARAM_NAME).map(([k, n]) => `<span class="field">${esc(n)} <input type="text" class="won" data-adp="${k}" value="${((AD.params && AD.params.v) || {})[k] ?? AJ.DEF[k]}"></span>`).join('')}</div></details></div></div></div></section>`;
   if (T) h += adForecast(T) + adSummary(T) + adAlerts(T) + adClaude(d) + adTable(T, st) + adIdeas(T, st) + adExport(T, d);
@@ -2012,9 +2012,23 @@ function adClaude(d) {
     ${adAns ? `<p style="margin:8px 0 0">${esc(adAns.summary)}</p><p class="hint">금액 제안 ${adAns.rows.size}건 · 새로 해볼 것 ${adAns.ideas.length}건을 읽었습니다</p>${adAns.warn.map(x => `<p class="neg" style="margin:2px 0">${esc(x)}</p>`).join('')}${adAns.agency.length ? `<div style="margin-top:10px"><span class="ad-l">대행사 코멘트에 대한 답변</span>${adAns.agency.map(x => `<p style="margin:4px 0">${x.verdict ? `<b>${esc(x.verdict)}</b> · ` : ''}${esc(x.comment)}<br><span class="hint">${esc(x.reply)}</span></p>`).join('')}<button class="btn" data-ad="reply">답변 복사</button></div>` : d.agency ? '<p class="hint">대행사 코멘트에 대한 답변이 없습니다. 코멘트를 넣은 뒤 요약을 다시 복사해 물어보세요.</p>' : ''}` : ''}</div></section>`;
 }
 function adBtns(id, s) { return `<div class="seg" role="group"><button data-ad-st="${id}" data-v="ok" aria-pressed="${s === 'ok'}">승인</button><button data-ad-st="${id}" data-v="hold" aria-pressed="${s === 'hold'}">보류</button></div>`; }
+// 대행사 코멘트 → 행. 글자로 찾은 것(바로) + Claude 답의 ids(판단 · 답변)
+let adCmtOnly = false;
+const adCmts = T => AJ.matchAgency(T, adDay().agency || '', adDay().agMap || {});
+function adCmtCell(r, cm) {
+  const l = cm.filter(x => x.ids.includes(r.id)), a = adAns ? adAns.agency.filter(x => x.ids.includes(r.id)) : [];
+  return `<td class="wr">${l.map(x => `<div>${esc(x.text)}</div>`).join('')}${a.map(x => `<div>${l.length ? '' : `${esc(x.comment)}<br>`}${x.verdict ? `<b>${esc(x.verdict)}</b> ` : ''}<span class="hint">${esc(x.reply)}</span></div>`).join('')}</td>`;
+}
+// 줄마다 어느 행에 붙었는지 보고 고치는 칸
+function adCmtList(T, cm) {
+  if (!cm.length) return '';
+  const no = cm.filter(x => !x.ids.length && !x.wide && !x.man).length, opt = x => `<option value="">${x.man ? '자동으로 찾기' : x.ids.length ? '자동: ' + x.ids.join(', ') : x.wide ? '자동: 매체 전체' : '행 고르기'}</option><option value="-"${x.man && !x.ids.length ? ' selected' : ''}>붙이지 않음</option>${T.scope.map(r => `<option value="${r.id}"${x.man && x.ids[0] === r.id ? ' selected' : ''}>${r.id} ${esc(r.product)} · ${esc(r.name || r.grp)} · ${esc(r.src)}</option>`).join('')}`;
+  return `<details${no ? ' open' : ''}><summary>대행사 코멘트 ${cm.length}줄 중 ${cm.filter(x => x.ids.length).length}줄을 행에 붙임${no ? ` · <span class="neg">행을 못 찾은 ${no}줄</span>` : ''}</summary><ul class="card ad-al">${cm.map((x, i) => `<li>${esc(x.text)} <select data-ad-ag="${i}" aria-label="코멘트를 붙일 행" style="max-width:260px">${opt(x)}</select></li>`).join('')}</ul></details>`;
+}
 function adTable(T, st) {
   const hist = new Map(); for (const x of AJ.history(T, 200)) if (x.status === 'ok' && x.now && !hist.has(x.now) && T.apply - C.dnum(x.date) <= 7) hist.set(x.now, x);
-  const rows = T.scope.filter(r => !adOnly || (adAns && adAns.rows.has(r.id)) || adCk.val.get(r.id) !== r.cur);
+  const cm = adCmts(T), hasC = cm.length > 0 || !!(adAns && adAns.agency.some(x => x.ids.length)), cOf = r => cm.some(x => x.ids.includes(r.id)) || !!(adAns && adAns.agency.some(x => x.ids.includes(r.id)));
+  const rows = T.scope.filter(r => !(adCmtOnly && hasC) || cOf(r)).filter(r => !adOnly || (adAns && adAns.rows.has(r.id)) || adCk.val.get(r.id) !== r.cur);
   // 실적 = 고른 기간의 모든 지표
   const k = AJ.SPANS.some(x => x[0] === S.adSpan) ? S.adSpan : 'd7', [d0, d1] = AJ.spanOf(T, k), from = k === 'all' ? C.dnum(T.X.ds.dates[0]) : d0;
   const ms = ['cost', 'nrev', 'roas', ...C.DETAIL.filter(x => !['cost', 'nrev', 'roas'].includes(x))].map(x => C.METRIC[x]);
@@ -2022,7 +2036,7 @@ function adTable(T, st) {
   // rs = 그 줄의 시트 행. 실제 ROAS 바로 옆에 오늘 마감 예상 ROAS
   const cells = (idx, rs) => { const z = idx.length ? AJ.sums(T, idx, k) : null; return ms.map(m => `<td>${z ? C.fmt(m, m.f(z), 'sum', true) : '–'}</td>${m.k === 'roas' ? today(rs) : ''}`).join(''); };
   const kn = AJ.SPANS.find(x => x[0] === k)[1];
-  const mid = 6 + (adAns ? 1 : 0) + (T.now ? 1 : 0) + 3;      // 합계 줄에서 비워 둘 칸(상품 ~ 어제 소진)
+  const mid = 6 + (hasC ? 1 : 0) + (adAns ? 1 : 0) + (T.now ? 1 : 0) + 3;      // 합계 줄에서 비워 둘 칸(상품 ~ 어제 소진)
   const tr = r => {
     const a = adAns && adAns.rows.get(r.id), s = st[r.id] || {}, v = s.s === 'hold' ? r.cur : s.v != null ? s.v : a ? a.budget : r.cur, can = r.state === 'run' || r.state === 'off', hs = hist.get(r.id);
     const dir = a && a.budget !== r.cur ? (a.budget > r.cur ? 'up' : 'dn') : '';
@@ -2030,12 +2044,12 @@ function adTable(T, st) {
     return `<tr class="${a && a.budget !== r.cur ? 'chg' : ''}"><td class="nm2" data-rk="${esc([r.id, r.src, r.product, r.pno, r.name, r.grp].join(RK_SEP))}"><span class="ad-id">${r.id}</span>${esc(r.name || r.grp)}<span class="sub">${esc(r.grp)}${r.pno ? ' · ' + esc(r.pno) : ''}</span>${note}</td><td>${esc(r.product)}<span class="sub">${esc(r.src)}</span></td>${adTg(r)}
       <td>${{ run: '집행중', off: '꺼짐', wait: '예정', done: '종료' }[r.state]}${r.fixed ? '<span class="sub">총액 고정</span>' : ''}</td>
       <td>${r.cur ? adWon(r.cur) : '–'}</td><td title="${esc(r.why)}">${r.state !== 'run' ? '–' : r.ref ? adWon(r.ref) : 'OFF'}</td><td class="${dir}"><b>${a ? (a.budget ? adWon(a.budget) : 'OFF') : '–'}</b></td>
-      <td>${can ? `<input type="text" inputmode="numeric" class="won" data-ad-v="${r.id}" value="${v ? AJ.won(v) : 'OFF'}" aria-label="${r.id} 적용 금액">` : '–'}</td><td>${can ? adBtns(r.id, s.s) : ''}</td>
+      <td>${can ? `<input type="text" inputmode="numeric" class="won" data-ad-v="${r.id}" value="${v ? AJ.won(v) : 'OFF'}" aria-label="${r.id} 적용 금액">` : '–'}</td><td>${can ? adBtns(r.id, s.s) : ''}</td>${hasC ? adCmtCell(r, cm) : ''}
       ${adAns ? `<td class="wr">${a ? `${esc(a.reason)}${a.effect ? ` <span class="hint">기대 효과: ${esc(a.effect)}</span>` : ''}${a.conf ? ` <span class="hint">확신 ${esc(a.conf)}</span>` : ''}${adEv(a.ev)}` : ''}</td>` : ''}${T.now ? `<td>${r.now ? adWon(r.now.nrev) : '–'}<span class="sub">${r.now && T.now.hasCost ? `${adWon(r.now.cost)} · ${adPct(r.now.cost > 0 ? r.now.nrev / r.now.cost * 100 : null)}` : ''}</span></td>` : ''}<td>${adWon(r.t1.cost)}<span class="sub">${r.burn == null ? '–' : adPct(r.burn)}${r.mates ? ' (합친 기준)' : ''}</span></td>${cells(r.idx, [r])}</tr>`;
   };
   return `<section><div class="sec-h"><h2>조정안</h2><span class="desc">승인한 것만 반영됩니다. 금액을 고치면 고친 금액으로 승인됩니다</span></div>
-    <div class="bar2">${adAns ? '<button class="btn pri" data-ad="allok">제안 모두 승인</button>' : ''}<button class="btn" data-ad="clear">승인 · 수정 지우기</button><label class="field"><input type="checkbox" id="adOnly"${adOnly ? ' checked' : ''}> 바뀌는 행만</label><label class="field">실적 기간 <select id="adSpan">${AJ.SPANS.map(([v, n]) => `<option value="${v}"${v === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label><span class="hint">${d1 < from ? '아직 실적이 없는 기간입니다' : `${AJ.md(from)}~${AJ.md(d1)}`} · 표를 옆으로 밀면 모든 지표가 나옵니다</span>${AD.mix ? '' : '<button class="btn" data-ad="gomix">타겟팅 보려면 미디어믹스 링크 넣기</button>'}</div>
-    ${AJ.MEDIA.map(m => { const rs = rows.filter(r => r.media === m); return rs.length ? `<div class="grp">${m}</div><div class="card tbl-wrap"><table class="grid" data-ht="ad-${m}"><thead><tr><th><b>캠페인</b>그룹 · 기획전</th><th><b>상품</b>비용출처</th><th style="text-align:left"><b>타겟팅</b>${AD.mix ? '최적화' : '미디어믹스 링크 필요'}</th><th><b>상태</b></th><th><b>지금</b></th><th title="단순 규칙으로 낸 비교용 금액"><b>참고안</b></th><th><b>Claude 제안</b></th><th><b>적용 금액</b></th><th></th>${adAns ? '<th style="text-align:left"><b>이유</b></th>' : ''}${T.now ? `<th><b>오늘 거래액</b>${T.now.hasCost ? '광고비 · ROAS' : `${T.now.hour}시까지`}</th>` : ''}<th><b>${AJ.md(T.y)} 소진</b>소진율</th>${ms.map(m => (m.k === 'roas' ? `<th title="로우의 순결제거래액 ÷ 광고비"><b>실제 ROAS(순결제)</b>${kn}</th><th title="${T.now ? `${T.now.hour}시까지의 당일 실적` : '당일 실적 없음'} + 남은 시간에 쓸 돈은 최근 7일 ROAS로 번다고 본 값"><b>오늘 예상 ROAS</b>${T.now ? `${T.now.hour}시 실적 반영` : '당일 실적 없이 계산'}</th>` : `<th><b>${esc(m.n)}</b>${kn}</th>`)).join('')}</tr></thead><tbody><tr class="chg"><td><b>${m} 합계</b><span class="sub">보이는 행</span></td>${'<td></td>'.repeat(mid)}${cells([...new Set(rs.flatMap(r => r.idx))], rs)}</tr>${rs.map(tr).join('')}</tbody></table></div>` : ''; }).join('')}</section>`;
+    <div class="bar2">${adAns ? '<button class="btn pri" data-ad="allok">제안 모두 승인</button>' : ''}<button class="btn" data-ad="clear">승인 · 수정 지우기</button><label class="field"><input type="checkbox" id="adOnly"${adOnly ? ' checked' : ''}> 바뀌는 행만</label>${hasC ? `<label class="field"><input type="checkbox" id="adCmt"${adCmtOnly ? ' checked' : ''}> 대행사 코멘트 있는 행만</label>` : ''}<label class="field">실적 기간 <select id="adSpan">${AJ.SPANS.map(([v, n]) => `<option value="${v}"${v === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label><span class="hint">${d1 < from ? '아직 실적이 없는 기간입니다' : `${AJ.md(from)}~${AJ.md(d1)}`} · 표를 옆으로 밀면 모든 지표가 나옵니다</span>${AD.mix ? '' : '<button class="btn" data-ad="gomix">타겟팅 보려면 미디어믹스 링크 넣기</button>'}</div>${adCmtList(T, cm)}
+    ${AJ.MEDIA.map(m => { const rs = rows.filter(r => r.media === m); const wide = cm.filter(x => x.wide && (x.wide.media.length ? x.wide.media.includes(m) : AJ.PRODUCTS.some(p => p[0] === m && x.wide.product.includes(p[1])))); return rs.length ? `<div class="grp">${m}</div>${wide.map(x => `<p style="margin:0 0 6px"><b>대행사 · ${esc(x.wide.product.length ? x.wide.product.join(', ') : m)} 전체</b> ${esc(x.text)}</p>`).join('')}<div class="card tbl-wrap"><table class="grid" data-ht="ad-${m}"><thead><tr><th><b>캠페인</b>그룹 · 기획전</th><th><b>상품</b>비용출처</th><th style="text-align:left"><b>타겟팅</b>${AD.mix ? '최적화' : '미디어믹스 링크 필요'}</th><th><b>상태</b></th><th><b>지금</b></th><th title="단순 규칙으로 낸 비교용 금액"><b>참고안</b></th><th><b>Claude 제안</b></th><th><b>적용 금액</b></th><th></th>${hasC ? '<th style="text-align:left"><b>대행사 코멘트</b>Claude 답변</th>' : ''}${adAns ? '<th style="text-align:left"><b>이유</b></th>' : ''}${T.now ? `<th><b>오늘 거래액</b>${T.now.hasCost ? '광고비 · ROAS' : `${T.now.hour}시까지`}</th>` : ''}<th><b>${AJ.md(T.y)} 소진</b>소진율</th>${ms.map(m => (m.k === 'roas' ? `<th title="로우의 순결제거래액 ÷ 광고비"><b>실제 ROAS(순결제)</b>${kn}</th><th title="${T.now ? `${T.now.hour}시까지의 당일 실적` : '당일 실적 없음'} + 남은 시간에 쓸 돈은 최근 7일 ROAS로 번다고 본 값"><b>오늘 예상 ROAS</b>${T.now ? `${T.now.hour}시 실적 반영` : '당일 실적 없이 계산'}</th>` : `<th><b>${esc(m.n)}</b>${kn}</th>`)).join('')}</tr></thead><tbody><tr class="chg"><td><b>${m} 합계</b><span class="sub">보이는 행</span></td>${'<td></td>'.repeat(mid)}${cells([...new Set(rs.flatMap(r => r.idx))], rs)}</tr>${rs.map(tr).join('')}</tbody></table></div>` : ''; }).join('')}</section>`;
 }
 // 로우와 이어지지 않았거나 다른 방법으로 이은 행의 설명
 const adLk = r => (r.hint ? `<span class="sub neg">로우와 연결 안 됨: ${esc(r.hint)}</span>` : r.via === 'name' ? '<span class="sub">로우에 이 기획전번호가 없어 같은 이름 그룹의 실적으로 보여 줍니다</span>' : r.via === 'pno' ? '<span class="sub">로우의 비용출처가 시트와 달라 기획전번호로 이었습니다' + (r.fixed ? `. 시트대로 ${esc(r.src)}으로 계산합니다` : '') + '</span>' : '') + (r.mates ? `<span class="sub"><b>${r.mates.map(q => q.id).join(' + ')} 실적이 섞여 있습니다.</b> 이 행의 실적에는 옆 그룹 것이 들어 있고, 소진율은 합친 세팅 ${adWon(r.mixY.set)} · 합친 소진 ${adWon(r.mixY.cost)} 기준입니다.${r.mixY.names.length ? ` 나누지 못한 로우: ${esc(r.mixY.names.slice(0, 3).join(', '))}` : ''}</span>` : '');
@@ -2092,7 +2106,10 @@ document.addEventListener('change', async e => {
   else if (t.id === 'adTo') { await adSet({ to: t.value || '' }); render(true); }
   else if (ds.adm) { const v = parseFloat(t.value.replace(/[,%원\s]/g, '')); AD.mode = { ...(AD.mode || {}), [ds.adm]: v > 0 ? v : null, ts: Date.now() }; await adSave(); adLater(); }
   else if (t.id === 'adOnly') { adOnly = t.checked; render(true); }
-  else if (t.id === 'adMemo' || t.id === 'adAgency') { await adSet({ [t.id === 'adMemo' ? 'memo' : 'agency']: t.value }); const x = $id('adPr'); if (x) x.value = adPrompt(); }
+  else if (t.id === 'adAgency') { await adSet({ agency: t.value }); adLater(); }
+  else if (ds.adAg != null) { const x = adCmts(adT)[+ds.adAg], m = { ...(adDay().agMap || {}) }; if (x) { if (t.value) m[x.key] = t.value; else delete m[x.key]; await adSet({ agMap: m }); render(true); } }
+  else if (t.id === 'adCmt') { adCmtOnly = t.checked; render(true); }
+  else if (t.id === 'adMemo') { await adSet({ [t.id === 'adMemo' ? 'memo' : 'agency']: t.value }); const x = $id('adPr'); if (x) x.value = adPrompt(); }
   else if (t.id === 'adPrin') { AD.principles = { text: t.value.trim() || AJ.PRINCIPLES, ts: Date.now() }; await adSave(); const x = $id('adPr'); if (x) x.value = adPrompt(); }
   else if (t.id === 'adSheet') adSheetIn(t.value);
   else if (t.id === 'adLink') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 예산시트 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), link: v, ts: Date.now() }; await adSave(); adFetch(); }
@@ -2111,7 +2128,7 @@ document.addEventListener('change', async e => {
   }
 });
 document.addEventListener('paste', e => {      // 붙여넣는 즉시 읽는다
-  const t = e.target; if (t.id === 'adLink' || t.id === 'adMix') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
+  const t = e.target; if (t.id === 'adLink' || t.id === 'adMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
   if (t.id !== 'adSheet' && t.id !== 'adAns' && t.id !== 'adNow') return;
   const txt = e.clipboardData && e.clipboardData.getData('text/plain'); if (!txt) return;
   e.preventDefault(); t.id === 'adSheet' ? adSheetIn(txt) : t.id === 'adNow' ? adNowIn(txt) : adAnsIn(txt);

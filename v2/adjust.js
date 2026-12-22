@@ -778,7 +778,7 @@
     if (T.caps.length) { L.push('', '비용출처|기획전|이름|받은 총액|쓴 돈|남은 돈|행(남은 일수)'); for (const c of T.caps) L.push([c.src, c.pno, c.name, c.total ? won(c.total) : '시트에 없음(늘리지 말 것)', won(c.spent), c.total ? won(c.rest) : '-', c.rows.map(r => `${r.id}(${r.state === 'off' ? '꺼짐, 켜면 ' : r.state === 'wait' ? '예정 ' : ''}${r.left}일)`).join(' ')].join('|')); }
     L.push('', '## 담당자 원칙과 참고', (o.principles || PRINCIPLES).trim());
     if (o.memo && o.memo.trim()) L.push('', '## 오늘 메모 (우선 반영)', o.memo.trim());
-    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>');
+    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '코멘트가 가리키는 행(이름으로 자동으로 찾은 것이라 틀릴 수 있음, 틀리면 ids에 바른 행을 적는다):', ...ag] : []))(matchAgency(T, o.agency, o.agMap).filter(x => x.ids.length).map(x => `- ${x.ids.join(', ')}: ${x.text.slice(0, 60)}`)));
     L.push('', '## 상품별 평균', '상품|비용출처|ROAS7일|ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
     for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
     L.push('', '## 그룹별 현황', `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
@@ -799,7 +799,7 @@
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
     L.push('', '## 답 형식', '먼저 오늘 판단을 5줄 안으로 설명하고, 이어서 아래 모양의 JSON 코드블록 하나를 붙여 주세요. 화면이 이 JSON을 읽습니다.',
       '- rows: 바꾸는 그룹만. budget은 하루 예산, 끄면 0.', '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
-      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. 형식: "agency":[{"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
+      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. ids는 그 의견이 가리키는 행의 id 전부(특정 행이 아니면 빈 배열). 형식: "agency":[{"ids":["K01"],"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
       '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"K01","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"K01","metric":"ROAS7일","value":512}]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
     return L.join('\n');
   }
@@ -838,7 +838,7 @@
       const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });
     });
-    const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply) })).filter(x => x.comment || x.reply);
+    const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply), ids: [...new Set((Array.isArray(x.ids) ? x.ids : x.id ? [x.id] : []).map(v => String(v).trim().toUpperCase()))].filter(v => by.has(v)) })).filter(x => x.comment || x.reply);
     return { summary: text1(o.summary), rows, ideas, agency, warn };
   }
 
@@ -916,6 +916,65 @@
   }
   const spanName = T => (T.span > 1 ? `${md(T.apply)}~${md(T.to)}` : md(T.apply));
   function newRows(T, ck) { return ck.ideas.filter(k => k.s === 'ok' && k.v > 0 && !k.x.id).map(({ x, v }) => ['', x.src, x.media, x.product, '', x.title, '', x.pno, '집행예정', ...T.sheet.days.map(n => (n >= T.apply && n <= T.to ? won(v) : ''))].join('\t')).join('\n'); }
+  // ── 대행사 코멘트를 줄마다 시트 행에 붙인다 ─────────────────────────
+  // 행 id · 광고그룹ID → 기획전번호 → 그룹 · 행사 이름(전체 → 일부) 순으로 찾고, 줄에 적힌 매체 · 상품 · 타겟 · 비용출처 · (여성) 같은 구분으로 좁힌다
+  // 이름만 있는 줄은 제목으로 보고 아래 줄에 이어 쓴다. map = 사람이 고친 것 {줄: '행 id' | '-'}
+  const cmtKey = v => sq(v).toLowerCase().replace(/[_\-·:,.()\[\]{}<>*#■□●○▶▷◆◇※~!?'"“”‘’\/|+]/g, '');
+  const JOSA = /(으로|에서|까지|부터|은|는|이|가|을|를|의|도|만|에|로|와|과|및)$/;
+  const GENERIC = /^(기획전|시즌오프|디스플레이|비즈보드|스마트채널|홈피드|모먼트|카카오|네이버|인스타그램?|카탈로그|이미지|동영상|소재|타겟|타겟팅|캠페인|광고그룹|그룹|광고비|거래액|거래액확대|신규고객확대|신규고객|신규가입|브랜드|브랜드비용|구매|고객|고객사|장바구니|관심사|adid|roas|cpa|ctr|cpc|cvr|예산|일예산|증액|감액|유지|제안|요청|진행|교체|효율|전환|노출|클릭|세팅|여성|남성|여성의류|크리스마스|아울렛|페스타|세일|위크|12월|11월|1월)$/;
+  function matchAgency(T, text, map = {}) {
+    const rs = T.scope.map(r => {
+      const sub = cmtKey(r.sub || r.name), grp = cmtKey(String(r.grp).replace(/_\d+$/, '')), names = [...new Set([sub, grp, cmtKey(core(r.grp)), cmtKey(core(r.sub || r.name)), cmtKey(String(r.sub || r.name).replace(/\((ADID|관심사)\)/gi, ''))])].filter(n => n.length > 1);
+      return { r, names, tag: igTag(r), tg: tgOf(r.grp) };
+    });
+    const facts = v => {
+      const u = sq(v).toLowerCase(), media = [], product = [];
+      if (/카카오|모먼트|비즈보드/.test(u)) media.push('카카오'); if (/네이버|스마트채널|스채|홈피드|gfa/.test(u)) media.push('네이버'); const ig = /인스타|메타|페이스북|fb\/ig/.test(u); if (ig) media.push(IG);
+      if (/디스플레이|모먼트/.test(u)) product.push('디스플레이'); if (/비즈보드/.test(u)) product.push('비즈보드'); if (/스마트채널|스채/.test(u)) product.push('스마트채널'); if (/홈피드/.test(u)) product.push('홈피드'); if (/카탈로그/.test(u)) product.push('카탈로그');
+      if (ig && /이미지/.test(u)) product.push('이미지'); if (ig && /영상|릴스/.test(u)) product.push('동영상');
+      return { media, product, tg: ['ADID', '관심사'].filter(t => u.includes(t.toLowerCase())), src: ['거래액확대', '신규고객확대', 'e영업', '브랜드비용'].filter(x => u.includes(x.toLowerCase())) };
+    };
+    const fit = (l, f) => l.filter(({ r, tg }) => (!f.media.length || f.media.includes(r.media)) && (!f.product.length || f.product.includes(r.product)) && (f.tg.length !== 1 || !tg || tg === f.tg[0]) && (!f.src.length || f.src.includes(r.src)));
+    // 이름 찾기: 줄에 통째로 든 이름(더 긴 이름에 들어 있는 짧은 이름은 버림) → 없으면 줄의 낱말이 이름의 일부인 것
+    const byName = (l, v) => {
+      const k = cmtKey(v); let hit = [...new Set(l.flatMap(x => x.names))].filter(n => k.includes(n)); hit = hit.filter(n => !hit.some(m => m !== n && m.includes(n)));
+      const long = hit.filter(n => n.length > 3); if (long.length) hit = long;
+      if (hit.length) return { l: l.filter(x => x.names.some(n => hit.includes(n))), used: hit };
+      const words = [...new Set(String(v).split(/[\s,()\[\]{}\/|·:_~]+/).map(w => { const a = cmtKey(w), b = a.replace(JOSA, ''); return b.length >= 2 ? b : a; }))].filter(w => w.length >= 2 && !/^\d+$/.test(w) && !/^[\d.%]+(원|만원?|천원?|일|주|월)?$/.test(w) && !GENERIC.test(w));
+      // 두 글자 낱말은 이름의 앞이나 끝에 있을 때만 (관심사의 '심사' 같은 우연을 막는다)
+      const part = (x, w) => x.names.some(n => { const m = n.replace(/adid|관심사/g, ''); return w.length > 2 ? m.includes(w) : m.startsWith(w) || m.endsWith(w); });
+      const ok = words.filter(w => l.some(x => part(x, w))), max = ok.filter(w => w.length >= 3), use = max.length ? max : ok;
+      return use.length ? { l: l.filter(x => use.some(w => part(x, w))), used: use } : { l: [], used: [] };
+    };
+    const byTag = (l, v) => { const tags = new Set(l.map(x => x.tag).filter(Boolean)); if (tags.size < 2) return l; const k = igSame(cmtKey(v)), on = [...tags].filter(t => k.includes(t)); return on.length ? l.filter(x => !x.tag || on.includes(x.tag)) : l; };
+    const pick = (l, f, own) => { const a = fit(l, f); return a.length ? a : fit(l, own); };      // 제목 줄과 다른 매체의 이름이 나오면 그 줄에 적힌 것만으로 찾는다
+    const rest = (v, used) => { let k = cmtKey(v); for (const w of [...used, '카카오', '네이버', '인스타그램', '인스타', '메타', '디스플레이', '모먼트', '비즈보드', '스마트채널', '홈피드', '카탈로그', '이미지', '동영상', 'adid', '관심사', '거래액확대', '신규고객확대', 'e영업', '기획전', '캠페인', '그룹', '관련', '의견', '코멘트', '전체']) k = k.split(cmtKey(w)).join(''); return k.replace(/\d+/g, ''); };
+    const out = []; let ctx = null, prev = null;
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = raw.replace(/\t+/g, ' ').trim(), k = cmtKey(line);
+      if (!k || /^(안녕하세요|안녕하십니까|감사합니다|수고하세요|수고하십니다|고맙습니다|확인부탁드립니다|금일의견드립니다)/.test(k) && k.length < 25) continue;
+      const own = facts(line), sub = /^(ㄴ|└|→|->|=>|↳|>)/.test(line) || /^[ \t]{2,}/.test(raw);
+      const f = { ...own }; if (ctx) { if (!own.media.length && !own.product.length) { f.media = ctx.f.media; f.product = ctx.f.product; } else if (!own.product.length && ctx.f.product.length && own.media.every(m => ctx.f.media.includes(m))) f.product = ctx.f.product; if (!own.tg.length) f.tg = ctx.f.tg; if (!own.src.length) f.src = ctx.f.src; }
+      const ids = (line.match(/(?:^|[^A-Za-z0-9])([KNI]\d{2})(?![A-Za-z0-9])/g) || []).map(x => x.slice(-3).toUpperCase()), nums = line.match(/\d{6,}/g) || [];
+      let l = rs.filter(x => ids.includes(x.r.id) || (x.r.gid && nums.includes(x.r.gid))), used = [], named = l.length > 0;
+      if (!l.length) {
+        const no = rs.filter(x => x.r.pno && nums.includes(x.r.pno));
+        if (no.length) { named = true; used = nums; const n = byName(no, line); l = byTag(pick(n.l.length ? n.l : no, f, own), line); used = used.concat(n.used); }
+        else { const n = byName(rs, line); if (n.l.length) { named = true; used = n.used; l = byTag(pick(n.l, f, own), line); } }
+      }
+      const head = rest(line, used).length < 2;
+      if (head) { ctx = { f: named || !ctx || own.media.length || own.product.length ? f : ctx.f, l: named ? l : null }; if (!named && (own.media.length || own.product.length)) ctx.f = own; prev = null; continue; }      // 제목 줄
+      if (!named) {
+        if (sub && prev) l = prev.l; else if (ctx && ctx.l) l = byTag(fit(ctx.l, f), line);
+      }
+      let man = map[line], all = l.map(x => x.r.id);
+      if (man) all = man === '-' ? [] : T.scope.some(r => r.id === man) ? [man] : all;
+      // 그룹 이름 없이 매체 · 상품만 적힌 줄은 그 매체 전체에 대한 의견
+      const wide = !all.length && !man && !named && (f.media.length || f.product.length) ? { media: f.media, product: f.product } : null;
+      out.push({ text: line.replace(/^[-•*·]\s*/, ''), key: line, ids: all, wide, man: !!man }); prev = { l };
+    }
+    return out;
+  }
   function agency(T, ck) {
     const L = [`[${spanName(T)} DA 조정 요청]`], ch = T.scope.filter(r => ck.val.get(r.id) !== r.cur), nm = r => `${r.media} ${r.product} / ${r.name && !sq(r.grp).includes(sq(r.name)) ? r.name + ' / ' : ''}${r.grp}${r.gid ? ` (${r.gid})` : ''}`;
     const part = (t, l) => { if (l.length) L.push('', t, ...l.map(x => `- ${x}`)); };
@@ -949,7 +1008,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, indexRaw, SPANS, spanOf, sums, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, indexRaw, SPANS, spanOf, sums, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
