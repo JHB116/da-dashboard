@@ -213,7 +213,7 @@ test('대행사 코멘트: 요약에 들어가고 답변을 읽는다 (없으면
   const T = build(MONTH), p = A.prompt(T, { agency: '골프 증액 필요합니다' });
   assert.match(p, /## 대행사 코멘트[\s\S]*골프 증액 필요합니다/); assert.match(p, /"agency":\[/); assert.ok(!/대행사 코멘트|"agency"/.test(A.prompt(T)));
   const a = ans(T, { rows: [], ideas: [], agency: [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.' }, {}] });
-  assert.deepEqual(a.agency, [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.', ids: [] }]); assert.deepEqual(ans(T, { rows: [] }).agency, []);
+  assert.deepEqual(a.agency, [{ comment: '골프 증액', verdict: '보류', reply: 'ROAS가 낮아 보류합니다.', lines: [], ids: [] }]); assert.deepEqual(ans(T, { rows: [] }).agency, []);
 });
 
 test('로우 연결: 인스타 매체명 FB/IG, 비어 있는 기획전번호 칸, 기획전이 바뀐 같은 이름 그룹', () => {
@@ -330,18 +330,20 @@ test('대행사 코멘트를 줄마다 행에 붙인다', () => {
   const T = build(), m = (t, map) => A.matchAgency(T, t, map), one = t => { const l = m(t); return l[l.length - 1].ids.join(); };
   assert.equal(one('K03 소재 교체 필요합니다'), 'K03'); assert.equal(one('1004 그룹'.replace('1004', '900002') + ' 비즈보드 증액 요청'), 'K04');
   assert.equal(one('비즈보드 가을여성(ADID) CTR 하락으로 소재 교체 제안'), 'K03'); assert.equal(one('가을여성(관심사)는 가입 단가가 높아 감액 제안드립니다'), 'K02');
-  assert.equal(one('골프는 효율이 낮아 OFF 제안'), 'K04,N02'); assert.equal(one('카카오 골프 5만원으로 감액 요청'), 'K04');
+  const gf = m('골프는 효율이 낮아 OFF 제안')[0]; assert.deepEqual([gf.ids, gf.cand, gf.why], [[], ['K04', 'N02'], ['지면']]); assert.equal(one('카카오 골프 5만원으로 감액 요청'), 'K04');
   assert.equal(one('패밀리세일(ACC) 소진이 느립니다'), 'K07'); assert.equal(one('패밀리세일 잡화 소진이 느립니다'), 'K07'); assert.equal(one('카카오 패밀리세일 증액 요청'), 'K06,K07'); assert.equal(one('패밀리세일(여성) 홈피드 재개 요청'), 'N03');
   // 제목 줄 아래 · 이어지는 줄
   const l = m('안녕하세요 대행사입니다.\n[카카오 비즈보드]\n- 가을여성 소재 추가 요청\nㄴ 기존 소재 3주차\n- 골프 감액 요청\n\n■ 네이버\n1) 골프연합전\n - 입찰가 상향 제안\n감사합니다.');
   assert.deepEqual(l.map(x => x.ids.join()), ['K03', 'K03', 'K04', 'N02']); assert.equal(l[0].text, '가을여성 소재 추가 요청');
   // '관심사'의 '심사'에 걸리지 않는다 · 제목 줄과 다른 매체의 이름이 나와도 찾는다
-  assert.equal(one('연휴 심사 일정 공유드립니다'), ''); assert.equal(one('[비즈보드]\n패밀리세일(ACC)\t증액\t96,666원→120,000원'), 'K07');
+  assert.equal(one('연휴 심사 일정 공유드립니다'), ''); const x = m('[비즈보드]\n패밀리세일(ACC)\t증액\t96,666원→120,000원')[0]; assert.deepEqual([x.ids, x.cand, x.why], [[], ['K07'], ['지면']]);
+  // 번호를 적었는데 시트에 없으면 이름으로 넘겨짚지 않는다 · 기획전이 여럿이면 후보로
+  const z = m('카카오 199999 골프 감액')[0]; assert.deepEqual([z.ids, z.cand, z.miss], [[], [], ['기획전 199999']]);
   // 매체 전체 · 못 찾은 줄 · 사람이 고친 것
   const w = m('비즈보드 전체적으로 CPC가 올랐습니다\n다음 주 일정 공유 부탁드립니다'); assert.deepEqual([w[0].ids, w[0].wide.product, w[1].ids, w[1].wide], [[], ['비즈보드'], [], null]);
   assert.deepEqual(m('다음 주 일정 공유 부탁드립니다', { '다음 주 일정 공유 부탁드립니다': 'N01' })[0].ids, ['N01']); assert.deepEqual(m('K03 교체', { 'K03 교체': '-' })[0].ids, []); assert.deepEqual(m(''), []);
   // 요약에 찾은 행을 알려 주고, 답의 ids 를 읽는다 (없는 행은 버림)
-  assert.match(A.prompt(T, { agency: '카카오 골프 감액 요청' }), /- K04: 카카오 골프 감액 요청/); assert.deepEqual(ans(T, { rows: [], agency: [{ ids: ['k04', 'K99'], comment: 'a', reply: 'b' }] }).agency[0].ids, ['K04']);
+  assert.match(A.prompt(T, { agency: '카카오 골프 감액 요청' }), /C1\|K04\|-\|카카오 골프 감액 요청/); assert.deepEqual(ans(T, { rows: [], agency: [{ ids: ['k04', 'K99'], comment: 'a', reply: 'b' }] }).agency[0].ids, ['K04']);
 });
 
 test('조정안 행은 예산시트 순서 그대로 · 막은 이유마다 맞출 대상을 알려 준다', () => {
@@ -355,14 +357,41 @@ test('조정안 행은 예산시트 순서 그대로 · 막은 이유마다 맞�
 test('대행사 코멘트: 묶어 쓴 이름은 여러 행에 붙는다', () => {
   const rows = [['네이버', '스마트채널', '봄잡화위크', 'ACC(ADID)'], ['네이버', '스마트채널', '봄잡화위크', 'ACC(관심사)'], ['네이버', '스마트채널', '골프연합전', '브랜드골프(ADID)'], ['네이버', '스마트채널', '가을여성페스타', '여성의류(ADID)_2'], ['네이버', '스마트채널', '봄ACC봉봉', '컨템(ADID)'],
     ['네이버', '홈피드', '골프연합전', '브랜드골프(ADID)'], ['카카오', '비즈보드', '봄잡화위크', 'ACC(ADID)'], ['카카오', '비즈보드', '패밀리세일(여성)', '브랜드여성(ADID)'], ['카카오', '비즈보드', '패밀리세일(ACC)', '브랜드ACC(ADID)'], ['카카오', '비즈보드', '닥터세일', '닥터(ADID)']];
-  const T = { scope: rows.map(([media, product, sub, grp], i) => ({ id: 'R' + i, media, product, src: '거래액확대', sub, name: sub, grp, pno: String(900001 + i), gid: '' })) }, one = (t, m) => A.matchAgency(T, t, m).at(-1), ids = t => one(t).ids.join();
+  const T = { scope: rows.map(([media, product, sub, grp], i) => ({ id: 'R' + i, media, product, src: '거래액확대', sub, name: sub, grp, pno: String(900001 + rows.findIndex(r => r[2].replace(/\(.*/, '') === sub.replace(/\(.*/, ''))), gid: '' })) }, one = (t, m) => A.matchAgency(T, t, m).at(-1), ids = t => one(t).ids.join();
   const s = 'ㄴ 스마트채널_ACC/골프/여성(ADID) - 단가 부담 및 결제 연결 약세. 인접 카테고리 브랜드 ADID 추가> 닥터 추가';
   assert.equal(ids(s), 'R0,R2,R3'); assert.equal(ids('■ 카카오 비즈보드\n' + s), 'R0,R2,R3'); assert.deepEqual(one(s).miss, []);
-  assert.equal(ids('스마트채널 ACC, 골프 증액 제안'), 'R0,R1,R2'); assert.equal(ids('스마트채널_ACC(관심사)/골프(ADID): 유지'), 'R1,R2'); assert.equal(ids('비즈보드_ACC/스마트채널_골프 - 소재 교체'), 'R2,R6');
+  const a = one('스마트채널 ACC, 골프 증액 제안'); assert.deepEqual([a.ids, a.cand, a.why], [['R2'], ['R0', 'R1'], ['ADID/관심사']]); assert.equal(ids('스마트채널_ACC(관심사)/골프(ADID): 유지'), 'R1,R2'); assert.equal(ids('비즈보드_ACC/스마트채널_골프 - 소재 교체'), 'R2,R6');
   assert.equal(ids('비즈보드 패밀리세일 여성/ACC 증액'), 'R7,R8'); assert.equal(ids('스마트채널/홈피드 골프 증액'), 'R2,R5');
   const k = one('스마트채널_골프/여성/키즈(ADID) - 증액'); assert.deepEqual([k.ids, k.miss], [['R2', 'R3'], ['키즈(ADID)']]);
-  assert.equal(ids('골프 효율 우수 - 닥터 추가'), 'R2,R5'); assert.equal(ids('비즈보드 - 닥터 감액'), 'R9');
+  assert.deepEqual(one('골프 효율 우수 - 닥터 추가').cand, ['R2', 'R5']); assert.equal(ids('비즈보드 - 닥터 감액'), 'R9');
   assert.equal(ids('스마트채널_여성(ADID) - 닥터 추가'), 'R3'); assert.equal(ids('비즈보드 여성 그룹 감액'), 'R7'); assert.equal(ids('연휴 심사 일정 공유'), '');
   // 제목으로 묶어 쓰면 아래 줄도 모두에 붙는다 · 직접 여러 행
   assert.equal(ids('스마트채널_ACC/골프(ADID)\nㄴ 소재 교체 예정'), 'R0,R2'); assert.equal(one('소재 교체', { '소재 교체': 'R5,R2' }).ids.join(), 'R2,R5');
+});
+
+test('대행사 코멘트: Claude가 고른 행으로 바꾼다', () => {
+  const T = build(), t = '비즈보드 골프 감액 요청\n골프는 효율이 낮아 OFF 제안\n심사 일정 공유', cm = A.matchAgency(T, t), list = [{ comment: 'x', reply: 'r', lines: [2], ids: ['N02'] }, { comment: '심사 일정', reply: 'q', lines: [3], ids: [] }];
+  const o = A.answerAgency(cm, list, true); assert.deepEqual(o.list.map(x => [x.ids.join(), x.cand.length, !!x.claude]), [['K04', 0, false], ['N02', 0, true], ['', 0, true]]); assert.equal(o.rest.length, 0);
+  assert.equal(A.answerAgency(cm, list, false).list[1].claude, undefined);      // 코멘트가 바뀌었으면 줄 번호를 믿지 않는다
+  assert.equal(A.answerAgency(A.matchAgency(T, t, { '골프는 효율이 낮아 OFF 제안': 'K04' }), list, true).list[1].ids.join(), 'K04');
+  assert.deepEqual(A.answerAgency(cm, [{ comment: '골프 효율이 낮아 OFF', reply: '', ids: ['K04'] }], false).list[1].ids, ['K04']);      // 줄 번호가 없던 예전 답
+});
+
+test('e영업 정산 차감 행은 쓴 돈에서 빼지 않는다', () => {
+  const base = build(), w = F.raw(), i = w.f.d.findIndex((d, j) => d === w.dates.indexOf('2026-12-18') && /e영업/i.test(w.dims.src[w.f.src[j]]) && w.f.cost[j] > 0), add = (cost, rest) => { for (const k in w.f) w.f[k].push(k in { imp: 1, clk: 1, uv: 1, join: 1, npay: 1, tpay: 1, nrev: 1, trev: 1, fp: 1 } ? rest : k === 'cost' ? cost : w.f[k][i]); w.n++; };
+  assert.ok(i >= 0); add(-500000, 0); const T = build({ X: A.indexRaw(C.prepare(w)) });
+  assert.deepEqual(T.scope.map(r => r.t7.cost), base.scope.map(r => r.t7.cost)); assert.deepEqual([T.X.back.n, T.X.back.cost], [1, 500000]); assert.ok(T.alerts.some(a => a.title === '정산 차감 행 제외')); assert.equal(w.f.cost.at(-1), -500000);
+  assert.match(A.prompt(T), /정산 차감/); assert.ok(!/정산 차감/.test(A.prompt(base)));
+});
+
+test('요약: ROAS 기준 · 규칙 순서 · 소재별 가입', () => {
+  const p = A.prompt(build()); assert.match(p, /총결제ROAS7일/); assert.match(p, /## 규칙이 부딪힐 때/); assert.match(p, /id\|소재\|광고비\|ROAS\|CTR\|가입\|가입CPA\|첫구매\|집행일수/);
+});
+
+test('당일 표에 광고비 열이 없으면 매체 합계를 적어 계산한다', () => {
+  const text = 'AF코드\t지표_순결제거래액\nAF0\t55,000', a = build({ ...MONTH, today: { date: '2026-12-22', hour: 14, text } }), b = build({ ...MONTH, today: { date: '2026-12-22', hour: 14, text, spend: { 카카오: 200000 } } });
+  assert.equal(a.now.spend.카카오, undefined); assert.match(A.prompt(a), /카카오: 당일 광고비를 받지 못했다/);
+  const s = b.now.spend.카카오; assert.equal(s.cost, 200000); assert.ok(s.set > 0 && s.pool > 0 && s.pool < 200000);      // e영업 몫은 뺀 금액
+  assert.match(A.prompt(b), /카카오: 지금까지 광고비 200,000원/); assert.match(A.prompt(b), /네이버: 당일 광고비를 받지 못했다/);
+  const f = A.forecast(b, r => r.cur).find(x => x.name === '카카오'); assert.ok(Math.abs(f.sofar.cost - s.pool) < 1);
 });
