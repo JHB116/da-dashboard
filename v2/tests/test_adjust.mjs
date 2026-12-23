@@ -273,12 +273,12 @@ test('인스타그램: 시트는 e영업인데 로우 비용출처가 거래액�
 
 test('이번 주 시트에 없는 집행: 지난주부터 돌던 것과 새로 잡힌 것을 나누고, 아직 소진 중이면 알린다', () => {
   const x = build().linked.extra.find(e => e.pno === '900088'); assert.ok(x.old); assert.equal(x.avg, 30000);
-  assert.ok(build().alerts.some(a => a.title === '지난주 기획전이 아직 소진 중' && a.text.includes('30,000원')));
+  assert.ok(build().alerts.some(a => a.title === '지난주 기획전이 이번 주에 소진' && a.list.join() === '다른행사 (인스타그램 이미지 · 거래액확대 · 900088): 12/21(월) 30,000원'));
   assert.ok(!build().alerts.some(a => a.title === '종료 임박'));
   const w = F.raw(), last = w.dates.length - 1, k = w.dims.pno.indexOf('900088'); w.f.cost = w.f.cost.map((c, i) => (w.f.pno[i] === k && w.f.d[i] !== last ? 0 : c));
-  const T = build({ X: A.indexRaw(C.prepare(w)) }); assert.equal(T.linked.extra.find(e => e.pno === '900088').old, false); assert.ok(!T.alerts.some(a => a.title === '지난주 기획전이 아직 소진 중'));
+  const T = build({ X: A.indexRaw(C.prepare(w)) }); assert.equal(T.linked.extra.find(e => e.pno === '900088').old, false); assert.ok(!T.alerts.some(a => a.title === '지난주 기획전이 이번 주에 소진'));
   // 로우가 지난주 일요일까지면 지난주 집행이 보이는 것이 당연하므로 알리지 않는다
-  assert.ok(!build({ X: A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-20'))) }).alerts.some(a => a.title === '지난주 기획전이 아직 소진 중'));
+  assert.ok(!build({ X: A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-20'))) }).alerts.some(a => a.title === '지난주 기획전이 이번 주에 소진'));
 });
 
 test('같은 기획전의 여성 · ACC: 로우 이름으로 가르고, 못 가르면 합친 세팅과 견줘 과소진으로 잘못 알리지 않는다', () => {
@@ -302,7 +302,7 @@ test('시트는 여성 · ACC뿐인데 로우에 통합 · 골프 · 키즈 그�
     for (let i = 0; i < n; i++) if (w.f.afn[i] === a && w.f.pr[i] === pr) for (const [t, c, s] of [['통합/관심사', 40000, '신규고객확대'], ['골프/ADID', 25000, src], ['키즈/ADID', 15000, src]]) { for (const k in w.f) w.f[k].push(w.f[k][i]); const j = w.f.d.length - 1; w.f.afn[j] = add('afn', nm(t)); w.f.src[j] = add('src', s); w.f.cost[j] = c; }
     w.n = w.f.d.length; const T = build({ X: A.indexRaw(C.prepare(w)) }), g = id => T.scope.find(r => r.id === id), ex = T.linked.extra.filter(x => x.sib && x.product === '디스플레이');
     assert.deepEqual([g('K06').t1.cost, g('K07').t1.cost, g('K06').mates], [90000, 60000, null], src); assert.ok(!T.alerts.some(x => x.title === '과소진'));
-    assert.ok(['골프', '키즈'].every(t => ex.some(x => x.name.includes(t) && x.src === 'e영업' && x.sib.join() === 'K06,K07')), src); assert.ok(T.alerts.some(x => x.title === '시트에 없는 그룹이 소진 중' && x.text.includes('골프')));
+    assert.ok(['골프', '키즈'].every(t => ex.some(x => x.name.includes(t) && x.src === 'e영업' && x.sib.join() === 'K06,K07')), src); assert.ok(T.alerts.some(x => x.title === '시트에 없는 그룹이 소진 중' && x.list.join().includes('골프')));
     assert.ok(T.caps.find(c => c.pno === '900003').spent - build().caps.find(c => c.pno === '900003').spent >= 40000);
   }
 });
@@ -335,7 +335,7 @@ test('대행사 코멘트를 줄마다 행에 붙인다', () => {
   const T = build(), m = (t, map) => A.matchAgency(T, t, map), one = t => { const l = m(t); return l[l.length - 1].ids.join(); };
   assert.equal(one('K03 소재 교체 필요합니다'), 'K03'); assert.equal(one('1004 그룹'.replace('1004', '900002') + ' 비즈보드 증액 요청'), 'K04');
   assert.equal(one('비즈보드 가을여성(ADID) CTR 하락으로 소재 교체 제안'), 'K03'); assert.equal(one('가을여성(관심사)는 가입 단가가 높아 감액 제안드립니다'), 'K02');
-  const gf = m('골프는 효율이 낮아 OFF 제안')[0]; assert.deepEqual([gf.ids, gf.cand, gf.broad], [['K04', 'N02'], [], ['지면']]); assert.equal(one('카카오 골프 5만원으로 감액 요청'), 'K04');
+  const gf = m('골프는 효율이 낮아 OFF 제안')[0]; assert.deepEqual([gf.ids, gf.cand, gf.broad], [[], ['K04', 'N02'], ['지면']]); assert.equal(one('카카오 골프 5만원으로 감액 요청'), 'K04');
   assert.equal(one('패밀리세일(ACC) 소진이 느립니다'), 'K07'); assert.equal(one('패밀리세일 잡화 소진이 느립니다'), 'K07'); assert.equal(one('카카오 패밀리세일 증액 요청'), 'K06,K07'); assert.equal(one('패밀리세일(여성) 홈피드 재개 요청'), 'N03');
   // 제목 줄 아래 · 이어지는 줄
   const l = m('안녕하세요 대행사입니다.\n[카카오 비즈보드]\n- 가을여성 소재 추가 요청\nㄴ 기존 소재 3주차\n- 골프 감액 요청\n\n■ 네이버\n1) 골프연합전\n - 입찰가 상향 제안\n감사합니다.');
@@ -365,10 +365,10 @@ test('대행사 코멘트: 묶어 쓴 이름은 여러 행에 붙는다', () => 
   const T = { scope: rows.map(([media, product, sub, grp], i) => ({ id: 'R' + i, media, product, src: '거래액확대', sub, name: sub, grp, pno: String(900001 + rows.findIndex(r => r[2].replace(/\(.*/, '') === sub.replace(/\(.*/, ''))), gid: '' })) }, one = (t, m) => A.matchAgency(T, t, m).at(-1), ids = t => one(t).ids.join();
   const s = 'ㄴ 스마트채널_ACC/골프/여성(ADID) - 단가 부담 및 결제 연결 약세. 인접 카테고리 브랜드 ADID 추가> 닥터 추가';
   assert.equal(ids(s), 'R0,R2,R3'); assert.equal(ids('■ 카카오 비즈보드\n' + s), 'R0,R2,R3'); assert.deepEqual(one(s).miss, []);
-  const a = one('스마트채널 ACC, 골프 증액 제안'); assert.deepEqual([a.ids, a.cand, a.broad], [['R0', 'R1', 'R2'], [], ['ADID/관심사']]); assert.equal(ids('스마트채널_ACC(관심사)/골프(ADID): 유지'), 'R1,R2'); assert.equal(ids('비즈보드_ACC/스마트채널_골프 - 소재 교체'), 'R2,R6');
+  const a = one('스마트채널 ACC, 골프 증액 제안'); assert.deepEqual([a.ids, a.cand, a.broad], [['R2'], ['R0', 'R1'], ['ADID/관심사']]); assert.equal(ids('스마트채널_ACC(관심사)/골프(ADID): 유지'), 'R1,R2'); assert.equal(ids('비즈보드_ACC/스마트채널_골프 - 소재 교체'), 'R2,R6');
   assert.equal(ids('비즈보드 패밀리세일 여성/ACC 증액'), 'R7,R8'); assert.equal(ids('스마트채널/홈피드 골프 증액'), 'R2,R5');
   const k = one('스마트채널_골프/여성/키즈(ADID) - 증액'); assert.deepEqual([k.ids, k.miss], [['R2', 'R3'], ['키즈(ADID)']]);
-  assert.deepEqual(one('골프 효율 우수 - 닥터 추가').ids, ['R2', 'R5']); assert.equal(ids('비즈보드 - 닥터 감액'), 'R9');
+  assert.deepEqual([one('골프 효율 우수 - 닥터 추가').ids, one('골프 효율 우수 - 닥터 추가').cand], [[], ['R2', 'R5']]); assert.equal(ids('비즈보드 - 닥터 감액'), 'R9');
   assert.equal(ids('스마트채널_여성(ADID) - 닥터 추가'), 'R3'); assert.equal(ids('비즈보드 여성 그룹 감액'), 'R7'); assert.equal(ids('연휴 심사 일정 공유'), '');
   // 제목으로 묶어 쓰면 아래 줄도 모두에 붙는다 · 직접 여러 행
   assert.equal(ids('스마트채널_ACC/골프(ADID)\nㄴ 소재 교체 예정'), 'R0,R2'); assert.equal(one('소재 교체', { '소재 교체': 'R5,R2' }).ids.join(), 'R2,R5');
@@ -415,7 +415,7 @@ test('ROAS는 총결제 기준: 로우 · 월 목표 · 당일 순결제 거래�
 test('꺼진 그룹에서 소진: 끈 날은 넘어가고 다음 날에도 쓰면 알린다', () => {
   const X2 = A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-22'))), al = (set, st = 'OFF', x = X2, apply = '2026-12-23') => A.build(A.parseSheet(F.sheet(F.ROWS.map(r => (r && r[6] === '2002' ? [...r.slice(0, 8), st, set] : r))), apply), x, { apply, budget: {} }).alerts.filter(a => a.title === '꺼진 그룹에서 소진' && a.text.startsWith('N02')).map(a => a.text);
   assert.deepEqual(al(['50,000', 'OFF']), []); assert.deepEqual(al(['50,000', '50,000', 'OFF']), []);
-  assert.match(al(['OFF']).join(), /12\/21\(월\)부터 OFF인데 12\/22\(화\)에도 50,000원/);
+  assert.match(al(['OFF']).join(), /12\/21\(월\)부터 OFF인데 12\/22\(화\) 50,000원/);
   assert.deepEqual(al(['OFF'], 'OFF', X(), '2026-12-22'), []);                       // 월요일 실적만 있으면 언제 껐는지 몰라 하루 기다린다
   assert.match(al(['50,000']).join(), /끈 날은 모름/); assert.deepEqual(al(['OFF', '50,000'], '집행중'), []);
 });
@@ -515,5 +515,21 @@ test('톡채널검색 첫구매: 이달 쓴 돈과 하루 한도에 넣는다', 
 test('브랜드비용은 답이 와도 금액을 바꾸지 않고, 시트에 없는 지출은 요약에 적는다', () => {
   const s = F.sheet(F.ROWS.map(r => (r && r[6] === '1007' ? [r[0], '브랜드비용', ...r.slice(2)] : r))), T = build({}, s), a = ans(T, { rows: [{ id: 'K07', action: '감액', budget: 50000 }] });
   assert.equal(a.rows.get('K07').budget, row(T, 'K07').cur); assert.equal(a.rows.get('K07').action, '유지'); assert.match(a.warn.join(), /브랜드비용은 조정하지 않아/); assert.equal(row(T, 'K07').ref, row(T, 'K07').cur);
-  assert.match(A.prompt(T), /시트에 행이 없거나 OFF인데 지출이 있는 집행/); assert.match(A.prompt(T), /다른행사\|30,000\|시트에 행이 없음/);
+  assert.match(A.prompt(T), /시트에 행이 없거나 OFF인데 지출이 있는 집행/); assert.match(A.prompt(T), /다른행사\|12\/21\(월\) 30,000원\|시트에 행이 없음/);
+});
+
+test('대행사 의견: 기획전 · 지면 · ADID/관심사가 모두 맞는 행에만 붙인다', () => {
+  const T = build(), m = t => A.matchAgency(T, t), last = t => { const x = m(t).at(-1); return [x.ids.join(), x.cand.join(), x.broad.join()]; };
+  assert.deepEqual(last('900001 모먼트 ADID 증액 요청'), ['K01', '', '']); assert.deepEqual(last('900001 디스플레이 관심사 감액 요청'), ['K02', '', '']);
+  assert.deepEqual(last('900001 모먼트 증액 요청'), ['', 'K01,K02', 'ADID/관심사']); assert.deepEqual(last('900001 ADID 증액 요청')[0], '');
+  assert.equal(last('900001 비즈보드 관심사 증액 요청')[0], '');      // 관심사 그룹이 없는 지면
+  assert.deepEqual(last('900001 가을여성\nㄴ 모먼트 관심사 감액 요청'), ['K02', '', '']);      // 제목에서 못 좁힌 것을 아래 줄에서 좁힌다
+  // Claude 가 어긋나는 행을 고르면 붙이지 않고 후보로 둔다
+  const cm = m('900001 비즈보드 ADID 증액 요청'), go = ids => A.answerAgency(cm, [{ comment: 'x', reply: 'r', lines: [1], ids }], true).list[0];
+  assert.deepEqual([go(['K03']).ids, go(['K03']).claude], [['K03'], true]); assert.deepEqual([go(['K04']).ids, go(['K04']).cand], [['K03'], ['K04']]);
+  assert.match(A.prompt(T, { agency: '900001 모먼트 증액' }), /모두 맞는 행에만 연결한다/);
+});
+test('시트에 행이 없는 지출은 날짜마다 금액을 적는다', () => {
+  const T = A.build(A.parseSheet(F.sheet(), '2026-12-23'), A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-22'))), { apply: '2026-12-23', budget: {} });
+  assert.match(T.alerts.flatMap(a => a.list).join(), /다른행사 .*: 12\/21\(월\) 30,000원, 12\/22\(화\) 30,000원/); assert.match(T.alerts.find(a => a.title === '꺼진 그룹에서 소진').text, /^N03 .*12\/22\(화\) 30,000원 소진/);
 });

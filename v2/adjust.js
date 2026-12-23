@@ -672,6 +672,7 @@
       for (const i of l) if ((all || X.ds.dn[X.ds.f.d[i]] === y) && X.ds.f.cost[i]) { const a = ['md', 'pr', 'camp', 'sub', 'af', 'afn'].map(k => v(k, i)), k = a.join('\t'); let o = m.get(k); if (!o) m.set(k, o = { md: a[0], pr: a[1], camp: a[2], sub: a[3], af: a[4], afn: a[5], cost: 0, last: 0 }); o.cost += X.ds.f.cost[i]; o.last = Math.max(o.last, X.ds.dn[X.ds.f.d[i]]); }
       return [...m.values()].sort((a, b) => b.cost - a.cost);
     };
+    const stray = [], dayCost = l => { const out = []; for (let n = T.mon; n <= y; n++) { const c = total(X, l, n, n).cost; if (c > 0) out.push({ n, cost: c }); } return out; }, put = (l, x) => { const days = dayCost(l); if (days.length) stray.push({ ...x, old: before(l).old, days }); };      // stray = 이번 주 로우에 지출이 있는데 시트에 행이 없는 집행, 날짜별
     const extra = [], linked = new Set(scope.flatMap(r => r.idx)), sib = new Map();      // sib: 같은 기획전의 다른 그룹은 시트에 있는 로우 → 그 행들
     for (const r of scope) for (const i of r.left0 || []) sib.set(i, [...(sib.get(i) || []), r.id]);
     // 시트의 하위캠페인명이 적히는 칸(하위캠페인 또는 캠페인)에서 시트와 다른 이름이면 그 이름으로, 아니면 소재 이름으로 부른다
@@ -680,12 +681,14 @@
     for (const [k, l] of X.by) if (!k.startsWith(IG)) {
       const [m, p, s, n] = k.split('|'), box = new Map();
       for (const i of l) if (!linked.has(i)) { const a = sib.has(i) ? nameLeft(i) : ''; let o = box.get(a); if (!o) box.set(a, o = []); o.push(i); }
-      for (const [a, free] of box) { const t = total(X, free, y, y); if (t.cost >= 5000) extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, list: detail(free), ...before(free), sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || '' }); }
+      for (const [a, free] of box) { put(free, { media: m, product: p, src: s, pno: n, sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || X.lab.afn[X.at('afn', free[free.length - 1])] || '' }); const t = total(X, free, y, y); if (t.cost >= 5000) extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, list: detail(free), ...before(free), sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || '' }); }
     }
+    for (const o of igFree.values()) put(o.l, { media: IG, product: o.p, src: o.s, pno: o.n, sib: sib.get(o.l[0]) || null, name: o.nm });
+    stray.sort((a, b) => sum(b.days, d => d.cost) - sum(a.days, d => d.cost));
     for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, list: detail(o.l), ...before(o.l), sib: sib.get(o.l[0]) || null, name: o.nm });
     extra.sort((a, b) => b.cost - a.cost);
     const ok = need.filter(r => r.idx.length).length;
-    return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, shared: scope.filter(r => r.shared && r.state === 'run'), from: X.ds.dn[0], other: [...X.other].map(([name, l]) => ({ name, cost: sum(l, i => X.ds.f.cost[i]), list: detail(l, true) })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
+    return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, stray, shared: scope.filter(r => r.shared && r.state === 'run'), from: X.ds.dn[0], other: [...X.other].map(([name, l]) => ({ name, cost: sum(l, i => X.ds.f.cost[i]), list: detail(l, true) })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
   }
   // ── 당일 실적 (태블로에서 복사한 표 · 내려받은 CSV) ─────────────────
   // 열은 이름으로 찾는다. 매체 · 비용출처가 없어도 AF코드가 있으면 로우의 같은 AF코드에서 채운다
@@ -796,10 +799,16 @@
     return out;
   }
   const label = r => `${r.product} · ${r.name && !sq(r.grp).includes(sq(r.name)) ? r.name + ' · ' : ''}${r.grp}`;
-  // 끈 날에는 끄기 전 소진이 남을 수 있어 빼고, 다음 날에도 쓰면 꺼진 그룹의 소진으로 본다
-  const offLeak = (T, r) => (r.offAny || (r.offN != null && r.offN < T.y)) && T.y >= T.mon && r.t1.cost >= 5000 && !(r.mates && r.mates.some(q => q.state === 'run'));
+  // OFF 인데 지출이 있는 날. 끈 날에는 끄기 전 소진이 남을 수 있어 빼고 다음 날부터 본다. 상태만 OFF 이면 끈 날을 몰라 마지막 날만 본다
+  function offDays(T, r) {
+    if (r.state !== 'off' || (r.mates && r.mates.some(q => q.state === 'run'))) return [];
+    const out = [];
+    for (let n = T.mon; n <= T.y; n++) { const i = T.sheet.days.indexOf(n); if (r.offAny ? n !== T.y : !(i > 0 && !r.plan[i] && !r.plan[i - 1])) continue; const c = total(T.X, r.idx, n, n).cost; if (c > 0) out.push({ n, cost: c }); }
+    return out;
+  }
+  const spentOn = l => l.map(d => `${md(d.n)} ${won(d.cost)}원`).join(', ');
   function alerts(T) {
-    const out = [], add = (lv, title, text) => out.push({ lv, title, text });
+    const out = [], add = (lv, title, text, list) => out.push({ lv, title, text, list: list || [] });
     const blind = T.now ? T.gap.filter(n => n !== T.D) : T.gap;
     if (blind.length) add(1, '로우가 최신이 아닙니다', `${blind.map(md).join(', ')} 실적이 없어 세팅 금액만큼 쓴 것으로 계산했습니다. 최신 백업을 넣으면 실제 소진으로 바뀝니다.`);
     const M = T.month;
@@ -811,7 +820,7 @@
     for (const r of T.scope) {
       if (r.sig.includes('UV 끊김')) add(2, 'UV 끊김', `${r.id} ${label(r)}: ${md(T.y)} 클릭 ${won(r.t1.clk)} · UV ${won(r.t1.uv)}. 랜딩 주소와 AF코드를 확인해 주세요.`);
       if (r.sig.includes('과소진') && (!r.mates || r.mates[0] === r)) add(2, '과소진', r.mates ? `${r.mates.map(q => q.id).join(' + ')} ${label(r)} 외: 합친 세팅 ${won(r.mixY.set)}원, 합친 소진 ${won(r.mixY.cost)}원 (${Math.round(r.burn)}%).` : `${r.id} ${label(r)}: 세팅 ${won(r.setY)}원, 소진 ${won(r.t1.cost)}원 (${Math.round(r.burn)}%).`);
-      if (offLeak(T, r)) add(1, '꺼진 그룹에서 소진', `${r.id} ${label(r)}: ${r.offAny ? `상태가 OFF인데(날짜 칸에 OFF가 없어 끈 날은 모름) ${md(T.y)}에` : `${md(r.offN)}부터 OFF인데 ${md(T.y)}에도`} ${won(r.t1.cost)}원 소진.`);
+      const od = offDays(T, r); if (od.length) add(1, '꺼진 그룹에서 소진', `${r.id} ${label(r)}: ${r.offAny ? '상태가 OFF인데(날짜 칸에 OFF가 없어 끈 날은 모름)' : `${md(T.sheet.days[r.plan.findIndex((v, i) => !v && !r.plan[i + 1] && T.sheet.days[i] < od[0].n)])}부터 OFF인데`} ${spentOn(od)} 소진.`);
     }
     for (const c of T.caps) {
       if (!c.total && c.rows.some(r => r.state === 'run' || r.state === 'wait')) { add(2, '총예산 없음', `${c.src} 기획전 ${c.pno} ${c.name}: A열에 총예산이 없어 한도를 확인할 수 없습니다.`); continue; }
@@ -821,10 +830,10 @@
     }
     const gid = new Map(); for (const r of T.scope) if (r.gid) gid.set(r.gid, [...(gid.get(r.gid) || []), r]);
     for (const [g, l] of gid) if (new Set(l.map(r => r.product)).size > 1) add(0, '그룹ID 중복', `${g}가 ${l.map(r => `${r.id} ${r.product}`).join(', ')}에 똑같이 적혀 있습니다.`);
-    const part = T.y >= T.mon ? T.linked.extra.filter(x => x.sib) : [];
-    if (part.length) add(1, '시트에 없는 그룹이 소진 중', `시트에 있는 기획전인데 그룹 행이 없는 ${part.length}건이 ${md(T.y)}에 ${won(sum(part, x => x.cost))}원을 썼습니다: ${part.slice(0, 5).map(x => `${x.name} ${won(x.cost)}원`).join(', ')}. 켜 둘 그룹이면 시트에 행을 넣고, 아니면 매체에서 꺼졌는지 확인해 주세요. 캠페인과 AF코드는 아래 목록에 있습니다.`);
-    const late = T.y >= T.mon ? T.linked.extra.filter(x => x.old && !x.sib) : [];
-    if (late.length) add(1, '지난주 기획전이 아직 소진 중', `이번 주 시트에 없는 ${late.length}건이 ${md(T.y)}에 ${won(sum(late, x => x.cost))}원을 썼습니다. 끝난 기획전이면 매체에서 꺼졌는지 확인해 주세요. 아래 목록에 있습니다.`);
+    const line = x => `${x.name || '(이름 없음)'} (${[`${x.media} ${x.product}`, x.src, x.pno].filter(Boolean).join(' · ')}): ${spentOn(x.days)}`, st = T.linked.stray, warn = (title, l, tip) => { if (l.length) add(1, title, `${l.length}건, 합계 ${won(sum(l, x => sum(x.days, d => d.cost)))}원. ${tip}`, l.map(line)); };
+    warn('시트에 없는 그룹이 소진 중', st.filter(x => x.sib), '시트에 있는 기획전인데 그룹 행이 없습니다. 켜 둘 그룹이면 시트에 행을 넣고, 아니면 매체에서 꺼졌는지 확인해 주세요.');
+    warn('지난주 기획전이 이번 주에 소진', st.filter(x => x.old && !x.sib), '이번 주 시트에 행이 없습니다. 끝난 기획전이면 매체에서 꺼졌는지 확인해 주세요.');
+    warn('시트에 행이 없는 집행이 소진 중', st.filter(x => !x.old && !x.sib), '이번 주에 새로 잡혔습니다. 시트에 행이 빠졌거나 로우의 기획전번호가 다른 경우입니다.');
     for (const b of T.linked.bad) add(1, '로우와 연결 안 됨', `${b.r.id} ${label(b.r)} (${b.r.src}${b.r.pno ? ' · ' + b.r.pno : ''}): ${b.hint}.`);
     return out.sort((a, b) => b.lv - a.lv);
   }
@@ -902,7 +911,7 @@
     L.push('', '## 판단 원칙', RULES);
     L.push('', '## 참고 (지난 운영 기준과 테스트 결과. 그대로 따를 필요는 없고 판단은 직접 한다)', (o.principles || PRINCIPLES).trim());
     if (o.memo && o.memo.trim()) L.push('', '## 오늘 메모 (우선 반영)', o.memo.trim());
-    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '줄 번호|자동으로 찾은 행|후보(하나로 좁히지 못함)|내용. 기획전 · 지면 · ADID/관심사가 모두 맞는지 확인하고, 틀렸거나 후보뿐이면 ids에 바른 행을 적는다.', ...ag] : []))(matchAgency(T, o.agency, o.agMap).map((x, i) => `C${i + 1}|${x.ids.join(' ') || '-'}${x.broad.length ? `(${x.broad.join(', ')} 표기가 없어 넓게 잡음)` : ''}|${x.cand.join(' ') || '-'}|${x.text.slice(0, 80)}`)));
+    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '의견은 기획전번호, 지면(모먼트=디스플레이), ADID/관심사가 모두 맞는 행에만 연결한다. 하나라도 다르면 ids에 넣지 않고, 적혀 있지 않아 어느 행인지 알 수 없으면 ids를 비우고 reply에서 어느 행인지 묻는다.','줄 번호|자동으로 찾은 행|후보(붙이지 않음)|내용', ...ag] : []))(matchAgency(T, o.agency, o.agMap).map((x, i) => `C${i + 1}|${x.ids.join(' ') || '-'}${x.broad.length ? `(${x.broad.join(', ')} 표기가 없어 붙이지 않음)` : ''}|${x.cand.join(' ') || '-'}|${x.text.slice(0, 80)}`)));
     L.push('', '## 상품별 평균', '상품|비용출처|총결제ROAS7일|총결제ROAS28일|순결제ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
     for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), pc(a.k28.nroas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
     L.push('', '## 그룹별 현황', `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
@@ -915,8 +924,8 @@
     if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 금주 누적과 합친 판정ROAS로 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => { const s = T.now.spend[m]; return s ? `- ${m}: 지금까지 광고비 ${won(s.cost)}원(오늘 세팅 ${won(s.set)}원 중, 남은 금액 ${won(Math.max(0, s.set - s.cost))}원), 총결제거래액 ${won(s.trev)}원, 당일 총결제ROAS ${pc(r100(s.trev, s.cost))}. e영업 포함 매체 전체` : `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`; })), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}총결제고객수|가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), ...['tpay', 'join', 'fp'].map(k => (T.now.cols.includes(k) ? won(r.now[k]) : '-'))].join('|')); }
     const wait = T.scope.filter(r => r.state === 'wait');
     if (wait.length) { L.push('', '집행 예정(금액은 이미 떼어 둠)'); for (const r of wait) L.push(`${r.id}|${r.media} ${r.product}|${r.src}|${r.pno}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`); }
-    const leak = T.y >= T.mon ? [...run.filter(r => offLeak(T, r)).map(r => [r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', label(r), won(r.t1.cost), '시트에서 OFF']), ...T.linked.extra.map(x => [x.sib ? x.sib.join(' ') + ' 옆' : '-', `${x.media} ${x.product}`, x.src, x.pno || '-', x.name || '-', won(x.cost), x.sib ? '시트에 기획전은 있으나 이 그룹 행이 없음' : '시트에 행이 없음'])] : [];
-    if (leak.length) L.push('', `## 시트에 행이 없거나 OFF인데 지출이 있는 집행 (${md(T.y)})`, '쓴 돈에는 이미 들어 있다. 매체에서 꺼졌는지 확인이 필요하면 ideas에 적는다.', 'id|매체상품|비용출처|기획전|이름|어제 지출|상태', ...leak.map(x => x.join('|')));
+    const leak = [...run.map(r => [r, offDays(T, r)]).filter(x => x[1].length).map(([r, l]) => [r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', label(r), spentOn(l), '시트에서 OFF']), ...T.linked.stray.map(x => [x.sib ? x.sib.join(' ') + ' 옆' : '-', `${x.media} ${x.product}`, x.src, x.pno || '-', x.name || '-', spentOn(x.days), x.sib ? '시트에 기획전은 있으나 이 그룹 행이 없음' : '시트에 행이 없음'])];
+    if (leak.length) L.push('', '## 경고: 시트에 행이 없거나 OFF인데 지출이 있는 집행 (이번 주)', '쓴 돈에는 이미 들어 있다. 매체에서 꺼졌는지 확인이 필요하면 ideas에 적는다.', 'id|매체상품|비용출처|기획전|그룹 이름|날짜별 지출|상태', ...leak.map(x => x.join('|')));
     const tg = new Map(); for (const r of run) if (r.tgt) { const k = [r.tgt.text, r.tgt.opt].join('|'); if (!tg.has(k)) tg.set(k, []); tg.get(k).push(r.id); }
     if (tg.size) { L.push('', '## 그룹별 타겟팅 (미디어믹스 기준. 타겟 제안은 이 내용과 겹치지 않게)', 'id|타겟팅|최적화'); for (const [k, ids] of tg) L.push(`${ids.join(' ')}|${k}`); }
     const ads = run.filter(r => r.ads.length > 1 && r.state === 'run');
@@ -1086,9 +1095,9 @@
       if (ig && /이미지/.test(u)) product.push('이미지'); if (ig && /영상|릴스/.test(u)) product.push('동영상');
       return { media, product, tg: ['ADID', '관심사'].filter(t => u.includes(t.toLowerCase())), src: ['거래액확대', '신규고객확대', 'e영업', '브랜드비용'].filter(x => u.includes(x.toLowerCase())) };
     };
-    const fit = (l, f) => { const a = l.filter(({ r }) => (!f.media.length || f.media.includes(r.media)) && (!f.product.length || f.product.includes(r.product)) && (!f.src.length || f.src.includes(r.src))); if (f.tg.length !== 1) return a; const b = a.filter(x => x.tg === f.tg[0]); return b.length ? b : a.filter(x => !x.tg); };      // ADID · 관심사를 적었으면 그 타겟만, 표기가 없는 그룹뿐이면 그 그룹
-    // 지면 · 기획전 · ADID/관심사 가운데 줄에 적히지 않아 하나로 좁혀지지 않는 것 → 모두에 붙이고 넓게 붙였다고 알린다
-    const vague = (l, f, no) => { const n = g => new Set(l.map(g).filter(Boolean)).size, e = x => x.r.pno || cmtKey(x.r.sub || x.r.name); return [n(x => `${x.r.media} ${x.r.product}`) > 1 && f.product.length < 2 && f.media.length < 2 ? '지면' : '', !no && n(e) > 1 ? '기획전' : '', n(x => x.tg) > 1 && f.tg.length < 2 ? 'ADID/관심사' : ''].filter(Boolean); };
+    const fit = (l, f) => { const a = l.filter(({ r }) => (!f.media.length || f.media.includes(r.media)) && (!f.product.length || f.product.includes(r.product)) && (!f.src.length || f.src.includes(r.src))); return f.tg.length ? a.filter(x => f.tg.includes(x.tg)) : a; };      // ADID · 관심사를 적었으면 그 타겟만
+    // 지면 · 기획전 · ADID/관심사 가운데 줄에 적히지 않아 하나로 좁혀지지 않는 것 → 붙이지 않고 후보로 보여 준다
+    const vague = (l, f, no) => { const n = g => new Set(l.map(g).filter(Boolean)).size, e = x => x.r.pno || cmtKey(x.r.sub || x.r.name); const pl = q => new Set(q.map(x => `${x.r.media} ${x.r.product}`)).size, two = f.media.length > 1 ? MEDIA.some(m => pl(l.filter(x => x.r.media === m)) > 1) : pl(l) > 1; return [!f.product.length && two ? '지면' : '', !no && n(e) > 1 ? '기획전' : '', new Set(l.map(x => x.tg)).size > 1 && !f.tg.length ? 'ADID/관심사' : ''].filter(Boolean); };
     // 이름 찾기: 줄에 통째로 든 이름(더 긴 이름에 들어 있는 짧은 이름은 버림) → 없으면 줄의 낱말이 이름의 일부인 것
     const byName = (l, v) => {
       const k = cmtKey(v); let hit = [...new Set(l.flatMap(x => x.names))].filter(n => k.includes(n)); hit = hit.filter(n => !hit.some(m => m !== n && m.includes(n)));
@@ -1132,7 +1141,8 @@
       const ids = (line.match(/(?:^|[^A-Za-z0-9])([KNI]\d{2})(?![A-Za-z0-9])/g) || []).map(x => x.slice(-3).toUpperCase()), nums = line.match(/\d{6,}/g) || [];
       let l = rs.filter(x => ids.includes(x.r.id) || (x.r.gid && nums.includes(x.r.gid))), used = [], named = l.length > 0, miss = [], groups = l.length ? [] : null;      // groups = 이름마다 찾은 행 (행 번호 · 그룹ID로 찾았으면 따질 것이 없다)
       const strict = n => { l = byTag(fit(n, f), who); groups = [[l, f]]; if (!l.length) { const o = byTag(fit(n, own), who); groups = o.length ? [[o, f, ['지면']]] : [[n, f, ['지면 · 타겟']]]; }  };
-      const cand = new Set(), why = new Set(), sureOf = new Set(), broad = new Set();      // broad = 줄에 적히지 않아 여러 행에 넓게 붙인 이유
+      const cand = new Set(), why = new Set(), sureOf = new Set(), broad = new Set(), vgs = [];      // broad = 줄에 적히지 않아 붙이지 못한 것, vgs = 그 묶음들(아래 줄에 표기가 나오면 다시 본다)
+      const place = (g, f0, num) => { const v = vague(g, f0, num); if (v.length) { g.forEach(x => cand.add(x)); v.forEach(x => broad.add(x)); vgs.push(g); } else g.forEach(x => sureOf.add(x)); };
       if (!l.length) {
         const no = rs.filter(x => x.r.pno && nums.includes(x.r.pno)), many = byList(no.length ? no : rs, who, f, own);
         const lost = nums.filter(n => /^\d{6}$/.test(n) && !/^2[4-9](0[1-9]|1[0-2])\d\d$/.test(n) && !/000$/.test(n) && !new RegExp(n + '\\s*(원|회|건|명)').test(line) && !rs.some(x => x.r.pno === n));
@@ -1141,20 +1151,23 @@
         else if (no.length) { named = true; used = nums; const n = byName(no, who); strict(n.l.length ? n.l : no); used = used.concat(n.used); }
         else { const n = byName(rs, who); if (n.l.length) { named = true; used = n.used; strict(n.l); } else { const g = /여성|남성|아울렛/.test(who) && !(ctx && ctx.l) && byList(rs, who, f, own, 1); if (g) { named = true; l = g.l; used = g.used; groups = g.groups; } } }
         // 하나로 좁혀지지 않은 이름은 후보로
-        const num = nums.some(n => rs.some(x => x.r.pno === n)) || !!(ctx && ctx.no); for (const g of groups || []) { if (g[2]) { g[0].forEach(x => cand.add(x)); g[2].forEach(x => why.add(x)); } else { g[0].forEach(x => sureOf.add(x)); vague(g[0], g[1], num).forEach(x => broad.add(x)); } }
+        const num = nums.some(n => rs.some(x => x.r.pno === n)) || !!(ctx && ctx.no); for (const g of groups || []) { if (g[2]) { g[0].forEach(x => cand.add(x)); g[2].forEach(x => why.add(x)); } else place(g[0], g[1], num); }
         if (groups) l = rs.filter(x => sureOf.has(x));
       }
       const head = rest(line, used).length < 2;
-      if (head) { ctx = { f: named || !ctx || own.media.length || own.product.length ? f : ctx.f, l: named ? l : null, cand: [...cand], why: [...why], broad: [...broad], no: nums.some(n => rs.some(x => x.r.pno === n)) }; if (!named && (own.media.length || own.product.length)) ctx.f = own; prev = null; continue; }      // 제목 줄
+      if (head) { ctx = { f: named || !ctx || own.media.length || own.product.length ? f : ctx.f, l: named ? l : null, cand: [...cand], why: [...why], broad: [...broad], vgs, no: nums.some(n => rs.some(x => x.r.pno === n)) }; if (!named && (own.media.length || own.product.length)) ctx.f = own; prev = null; continue; }      // 제목 줄
       if (!named) {
         const up = sub && prev ? prev : ctx && ctx.l ? ctx : null;
-        if (up) { l = up === prev ? up.l : byTag(fit(up.l, f), line); byTag(fit(up.cand, f), line).forEach(x => cand.add(x)); if (cand.size) up.why.forEach(x => why.add(x)); if (l.length > 1) up.broad.forEach(x => broad.add(x)); }
+        if (up) { l = up === prev ? up.l : byTag(fit(up.l, f), line); const seen = new Set(up.vgs.flat()); byTag(fit(up.cand.filter(x => !seen.has(x)), f), line).forEach(x => cand.add(x)); if (cand.size) up.why.forEach(x => why.add(x));
+          for (const g of up.vgs) place(byTag(fit(g, f), line), f, up.no); l = rs.filter(x => l.includes(x) || sureOf.has(x)); }
       }
+      // Claude 가 고른 행도 이 안에서만 받는다: 줄에 적힌 지면 · 타겟과 어긋나지 않고, 찾은 기획전과 같은 행
+      const near = [...l, ...cand], pn = new Set(near.map(x => x.r.pno || x.r.id)), allow = (ids.length ? l : why.has('기획전번호') ? [] : fit(rs, f).filter(x => !near.length || pn.has(x.r.pno || x.r.id))).map(x => x.r.id);
       let man = map[line], all = l.map(x => x.r.id);
       if (man) { const on = man.split(','); all = man === '-' ? [] : T.scope.some(r => on.includes(r.id)) ? T.scope.filter(r => on.includes(r.id)).map(r => r.id) : all; }      // 여러 행은 'N01,N02'
       // 그룹 이름 없이 매체 · 상품만 적힌 줄은 그 매체 전체에 대한 의견
       const wide = !all.length && !cand.size && !man && !named && (f.media.length || f.product.length) ? { media: f.media, product: f.product } : null;
-      out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide, man: !!man, miss: man ? [] : miss, cand: man ? [] : [...cand].filter(x => !l.includes(x)).map(x => x.r.id), why: [...why], broad: man || all.length < 2 ? [] : [...broad] }); prev = { l, cand: [...cand], why: [...why], broad: [...broad] };
+      out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide, man: !!man, miss: man ? [] : miss, cand: man ? [] : [...cand].filter(x => !l.includes(x)).map(x => x.r.id), why: [...why], broad: man ? [] : [...broad], allow }); prev = { l, cand: [...cand], why: [...why], broad: [...broad], vgs, no: nums.some(n => rs.some(x => x.r.pno === n)) || !!(ctx && ctx.no) };
     }
     return out;
   }
@@ -1165,7 +1178,8 @@
       let on = same ? list.filter(a => (a.lines || []).includes(i + 1)) : [], exact = on.length > 0;
       if (!on.length) { const g = gram(c.text), s = list.filter(a => !(same && a.lines && a.lines.length)).map(a => { const q = gram(a.comment); return [a, q.size ? [...q].filter(x => g.has(x)).length / Math.min(q.size, g.size || 1) : 0]; }).sort((a, b) => b[1] - a[1])[0]; if (s && s[1] >= 0.6) on = [s[0]]; }
       if (!on.length) return { ...c, ans: [] };
-      on.forEach(a => used.add(a)); const ids = [...new Set(on.flatMap(a => a.ids))];
+      on.forEach(a => used.add(a)); const said = [...new Set(on.flatMap(a => a.ids))], ids = said.filter(x => !c.allow || c.allow.includes(x)), off = said.filter(x => !ids.includes(x));
+      if (off.length && !c.man) return { ...c, ans: on, ids: ids.length ? ids : c.ids, cand: off.filter(x => !(ids.length ? ids : c.ids).includes(x)), miss: [], broad: [], why: ['Claude가 고른 행의 기획전 · 지면 · 타겟'], wide: ids.length ? null : c.wide, claude: ids.length > 0 };
       return c.man || (!ids.length && !exact) ? { ...c, ans: on } : { ...c, ans: on, ids, cand: [], miss: [], broad: [], wide: ids.length ? null : c.wide, claude: true };
     });
     return { list: out, rest: list.filter(a => !used.has(a)) };
