@@ -455,3 +455,17 @@ test('이번 주 예상 ROAS = (이번 주 로우 + 당일 실적) ÷ 광고비,
   assert.equal(k.now.tpay, 3); assert.equal(w.cost, 48000 + 25000); assert.equal(w.trev, 288000 + 200000); assert.ok(Math.abs(w.net - w.roas * 0.65) < 1e-9);
   assert.equal(A.weekRoas(build(), [build().scope.find(r => r.id === 'K01')]).roas, 600);
 });
+
+test('당일 파일: 주문고객수 = 총결제고객수, 거래액 = 총결제, 가입은 -, 못 찾은 열은 파일의 열 이름과 함께 알린다', () => {
+  const s = F.raw(), codes = F.RAW.map((_, i) => 'AF' + i); s.dims.af = codes; s.f.af = s.f.d.map((_, i) => i % codes.length); const X = A.indexRaw(C.prepare(s));
+  const go = (h, l = 'AF0,이름,"1,234","5,055,000",3,"1,000","1,002","2,000"') => build({ ...MONTH, X, today: { date: '2026-12-22', hour: 10, text: h + '\n' + l } });
+  const T = go(' AF코드 ,AF코드명, 주문고객수 ,거래액 ,신규고객수,신규거래액, 첫구매고객수,첫구매거래액'), n = row(T, 'K01').now;
+  assert.deepEqual([T.nowErr, T.now.miss, T.now.est, n.tpay, n.trev, n.fp], ['', '', false, 1234, 5055000, 1002]);
+  assert.match(A.prompt(T), /id\|총결제거래액\|총결제고객수\|가입\|첫구매\nK01\|5,055,000\|1,234\|-\|1,002/);
+  const m = go('AF코드,AF코드명,고객,거래액,신규고객수,신규거래액,첫구매고객수,첫구매거래액').now.miss; assert.match(m, /총결제고객수\(주문고객수\) 열을 찾지 못했습니다.*AF코드, AF코드명, 고객, 거래액/); assert.ok(!/가입/.test(m));
+  assert.match(go('AF코드,AF코드명,주문고객수,금액합').nowErr, /거래액 열이 없습니다.*주문고객수, 금액합/); assert.match(go('코드,이름,고객').nowErr, /제목 줄.*코드, 이름, 고객|제목 줄.*AF0/);
+});
+test('일자별 실적: 기간 합과 같고 최근 날부터', () => {
+  const T = build(), r = row(T, 'K03'), l = A.daily(T, r.idx, 'd7'), z = A.sums(T, r.idx, 'd7');
+  assert.ok(l.length > 1 && l[0].n > l[1].n); for (const k of ['cost', 'trev', 'imp']) assert.equal(l.reduce((a, x) => a + x.o[k], 0), z[k]);
+});

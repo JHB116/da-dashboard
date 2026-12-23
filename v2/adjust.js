@@ -336,6 +336,13 @@
     return o;
   }
 
+  // 고른 기간의 일자별 실적 (로우에 있는 날만, 최근 날부터). set = 시트에 적힌 그날 세팅
+  function daily(T, idx, k) {
+    const { ds } = T.X, [a, b] = spanOf(T, k), by = new Map();
+    for (const i of idx) { const n = ds.dn[ds.f.d[i]]; if (n < a || n > b) continue; let o = by.get(n); if (!o) { by.set(n, o = {}); for (const m of C.BASE) o[m] = 0; } for (const m of C.BASE) if (ds.f[m]) o[m] += ds.f[m][i]; }
+    return [...by].sort((x, y) => y[0] - x[0]).map(([n, o]) => ({ n, o }));
+  }
+
   // 미디어믹스의 타겟팅 → 시트 행. mix = {rows: [{src, media, product, pno, camp, grp, text, opt, from, to}], names: [{grp, text}]} (media_mix.py)
   // 가까운 순서: 같은 기획전 · 지면의 같은 그룹 → 같은 기획전 · 지면(적힌 타겟이 하나일 때) → 같은 이름 그룹(다른 기획전) → 타겟네임리스트 → 같은 기획전 · 지면에 여러 개면 모두
   const gkey = v => sq(v).toLowerCase(), gbase = v => gkey(v).replace(/_\d+$/, '');
@@ -654,11 +661,14 @@
   function dateOf(v) { const m = String(v || '').match(/(\d{4})\D{0,3}(\d{1,2})\D{0,3}(\d{1,2})/); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''; }
   function readToday(td, X, scope, toTotal) {
     const text = String(td.text).replace(/^\ufeff/, ''), cells = text.includes('\t') ? tsv(text) : csv(text);
-    const cols = row => { const d = {}, m = {}; row.forEach((c, i) => { const h = hname(c); if (!h) return; const a = T_DIM.find(([k, re]) => d[k] == null && re.test(h)); if (a) { d[a[0]] = i; return; } const b = T_MET.find(([k, re]) => m[k] == null && re.test(h)); if (b) m[b[0]] = i; }); return { d, m }; };
+    const cols = row => { const d = {}, m = {}; row.forEach((c, i) => { const h = hname(c); if (!h) return; const a = T_DIM.find(([k, re]) => d[k] == null && re.test(h)); if (a) { d[a[0]] = i; return; } const b = T_MET.find(([k, re]) => m[k] == null && re.test(h)); if (b) m[b[0]] = i; });
+      if (m.tpay == null) { const i = row.findIndex(c => /^주문고객수?$/.test(hname(c))); if (i >= 0) m.tpay = i; }      // 당일 파일은 총결제고객수를 주문고객수로 적는다
+      return { d, m }; };
+    const has = row => ` 파일에 있는 열: ${(row || []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 40).join(', ') || '없음'}`;
     let h = -1, c = null; for (let i = 0; i < Math.min(cells.length, 20); i++) { const x = cols(cells[i]); if (Object.keys(x.d).length && Object.keys(x.m).length) { h = i; c = x; break; } }
-    if (h < 0) throw new Error('당일 실적 표의 제목 줄을 찾지 못했습니다. AF코드(또는 매체 · 비용출처 · 기획전번호)와 광고비 · 거래액 열 이름이 함께 있게 복사해 주세요');
-    if (c.m.nrev == null && c.m.trev == null) throw new Error('당일 실적 표에 거래액 열(순결제거래액 등)이 없습니다');
-    if (c.d.af == null && (c.d.md == null || c.d.src == null)) throw new Error('당일 실적 표에 AF코드 열이나, 매체 · 비용출처 열이 있어야 캠페인과 이을 수 있습니다');
+    if (h < 0) throw new Error('당일 실적 표의 제목 줄을 찾지 못했습니다. AF코드(또는 매체 · 비용출처 · 기획전번호)와 광고비 · 거래액 열 이름이 함께 있게 복사해 주세요.' + has(cells.slice(0, 20).sort((a, b) => b.filter(Boolean).length - a.filter(Boolean).length)[0]));
+    if (c.m.nrev == null && c.m.trev == null) throw new Error('당일 실적 표에 거래액 열이 없습니다.' + has(cells[h]));
+    if (c.d.af == null && (c.d.md == null || c.d.src == null)) throw new Error('당일 실적 표에 AF코드 열이나, 매체 · 비용출처 열이 있어야 캠페인과 이을 수 있습니다.' + has(cells[h]));
     const order = Object.entries(c.d).sort((a, b) => a[1] - b[1]), last = {}, afm = new Map();
     if (c.d.af != null && X.ds.dims.af) for (let i = X.ds.n - 1; i >= 0; i--) { const a = X.lab.af[X.at('af', i)], o = afm.get(a); if (a && (o == null || X.ds.f.d[i] > X.ds.f.d[o])) afm.set(a, i); }
     const KEYS = ['ch', 'md', 'pr', 'src', 'camp', 'sub', 'afn', 'af', 'pno'], rows = [], dated = c.d.date != null; let other = 0;
@@ -683,8 +693,9 @@
     cl.forEach((r, j) => { if (!r.idx.length) return; const o = zero(); for (const i of r.idx) for (const m of MET) o[m] += X2.ds.f[m][i] / cnt.get(i); scope[j].now = { ...o, shared: r.shared }; });
     const all = {}; for (const m of MEDIA) all[m] = total(X2, collect(X2, k => k[0] === m), D, D);
     const sofar = {}; for (const m of MEDIA) sofar[m] = total(X2, collect(X2, k => k[0] === m && POOL.includes(k[2])), D, D);
+    const lack = [['tpay', '총결제고객수(주문고객수)'], ['fp', '첫구매고객수']].filter(([k]) => c.m[k] == null).map(x => x[1]);      // 가입은 당일 파일에 원래 없어 알리지 않는다
     const none = rows.filter(({ v }) => !mediaOf(v.md) || !srcOf(v.src)), hour = td.hour > 0 && td.hour <= 24 ? +td.hour : 24;
-    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, none: { n: none.length, trev: sum(none, x => x.m.trev != null ? x.m.trev : x.m.nrev * toTotal(mediaOf(x.v.md))) } };
+    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, none: { n: none.length, trev: sum(none, x => x.m.trev != null ? x.m.trev : x.m.nrev * toTotal(mediaOf(x.v.md))) } };
   }
   // 그날 마감 예상: 앞으로 쓸 돈(세팅 × 평소 소진율 − 지금까지 쓴 돈)은 최근 7일 ROAS 로 번다고 본다. 광고비 열이 없으면 시각 비율만큼 쓴 것으로 본다
   function dayEnd(F, r, set) {
@@ -850,7 +861,7 @@
     const fr = v => (v && v.cost > 0 ? pc(v.trev / v.cost * 100) : '-'), fc = v => (v ? `${v.cost == null ? '-' : won(v.cost)}/${won(v.trev)}/${v.cost == null ? '-' : fr(v)}` : '-');
     L.push('', `## 예상 실적 (지금 세팅대로, 광고비/총결제거래액/총결제ROAS)`, `앞으로 쓸 돈은 최근 7일 ROAS로 번다고 본 값.`, `구분|${T.now ? `${md(T.D)} ${T.now.hour}시까지|` : ''}${md(T.D)} 마감 예상|이번 주 예상|${+C.iso(T.D).slice(5, 7)}월 예상|월 목표`);
     for (const x of forecast(T, r => r.cur)) L.push([x.name, ...(T.now ? [fc(x.sofar)] : []), fc(x.today), fc(x.week), fc(x.month), fc(x.target)].join('|'));
-    if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 최근 7일과 같이 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => { const s = T.now.spend[m]; return s ? `- ${m}: 지금까지 광고비 ${won(s.cost)}원(오늘 세팅 ${won(s.set)}원 중, 남은 금액 ${won(Math.max(0, s.set - s.cost))}원), 총결제거래액 ${won(s.trev)}원, 당일 총결제ROAS ${pc(r100(s.trev, s.cost))}. e영업 포함 매체 전체` : `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`; })), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), T.now.cols.includes('join') ? r.now.join : '-', T.now.cols.includes('fp') ? r.now.fp : '-'].join('|')); }
+    if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 최근 7일과 같이 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => { const s = T.now.spend[m]; return s ? `- ${m}: 지금까지 광고비 ${won(s.cost)}원(오늘 세팅 ${won(s.set)}원 중, 남은 금액 ${won(Math.max(0, s.set - s.cost))}원), 총결제거래액 ${won(s.trev)}원, 당일 총결제ROAS ${pc(r100(s.trev, s.cost))}. e영업 포함 매체 전체` : `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`; })), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}총결제고객수|가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), ...['tpay', 'join', 'fp'].map(k => (T.now.cols.includes(k) ? won(r.now[k]) : '-'))].join('|')); }
     const wait = T.scope.filter(r => r.state === 'wait');
     if (wait.length) { L.push('', '집행 예정(금액은 이미 떼어 둠)'); for (const r of wait) L.push(`${r.id}|${r.media} ${r.product}|${r.src}|${r.pno}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`); }
     const tg = new Map(); for (const r of run) if (r.tgt) { const k = [r.tgt.text, r.tgt.opt].join('|'); if (!tg.has(k)) tg.set(k, []); tg.get(k).push(r.id); }
@@ -1135,7 +1146,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
