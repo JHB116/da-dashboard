@@ -336,11 +336,11 @@
     return o;
   }
 
-  // 고른 기간의 일자별 실적 (로우에 있는 날만, 최근 날부터). set = 시트에 적힌 그날 세팅
+  // 고른 기간의 일자별 실적 (로우에 있는 날만, 이른 날부터). set = 시트에 적힌 그날 세팅
   function daily(T, idx, k) {
     const { ds } = T.X, [a, b] = spanOf(T, k), by = new Map();
     for (const i of idx) { const n = ds.dn[ds.f.d[i]]; if (n < a || n > b) continue; let o = by.get(n); if (!o) { by.set(n, o = {}); for (const m of C.BASE) o[m] = 0; } for (const m of C.BASE) if (ds.f[m]) o[m] += ds.f[m][i]; }
-    return [...by].sort((x, y) => y[0] - x[0]).map(([n, o]) => ({ n, o }));
+    return [...by].sort((x, y) => x[0] - y[0]).map(([n, o]) => ({ n, o }));
   }
 
   // 미디어믹스의 타겟팅 → 시트 행. mix = {rows: [{src, media, product, pno, camp, grp, text, opt, from, to}], names: [{grp, text}]} (media_mix.py)
@@ -888,7 +888,13 @@
       if (j >= t.length) continue;
       try { const o = JSON.parse(t.slice(i, j + 1).replace(/,\s*([}\]])/g, '$1')); if (o && (Array.isArray(o.rows) || Array.isArray(o.ideas))) { found.push(o); i = j; } } catch (e) { /* 다음 괄호부터 */ }
     }
-    return found.pop() || null;
+    // 답이 여러 덩어리로 나뉘어 오면 합친다. 같은 행은 뒤의 것, 제안 · 코멘트 답변은 행이 겹치면(고쳐 쓴 답) 뒤의 것만
+    const ids = o => new Set((o.rows || []).map(x => String((x && x.id) || '').trim().toUpperCase()));
+    return found.reduce((a, b) => {
+      if (!a) return b;
+      const A = ids(a), B = ids(b), again = [...B].some(x => A.has(x)), l = (o, k) => (Array.isArray(o[k]) ? o[k] : []), both = k => (again && l(b, k).length ? b[k] : l(a, k).concat(l(b, k)));
+      return { ...a, ...b, summary: b.summary || a.summary, rows: l(a, 'rows').filter(x => !B.has(String((x && x.id) || '').trim().toUpperCase())).concat(l(b, 'rows')), ideas: both('ideas'), agency: both('agency') };
+    }, null);
   }
   const amount = v => (typeof v === 'number' ? (isFinite(v) ? v : null) : /^off$/i.test(String(v || '').trim()) ? 0 : money(v));
   function parseAnswer(T, text) {
@@ -902,7 +908,8 @@
     });
     const text1 = v => (v == null ? '' : String(v)).trim();
     for (const x of o.rows || []) {
-      const id = String(x.id || '').trim().toUpperCase(), r = by.get(id), b = amount(x.budget);
+      const raw = String(x.id || '').trim().toUpperCase(), m0 = /^\W*([KNI])\s*-?0*(\d+)(?!\d)/.exec(raw), id = by.has(raw) || !m0 ? raw : m0[1] + m0[2].padStart(2, '0'), r = by.get(id);      // 'K1', 'K01 이름'도 K01
+      let b = amount(x.budget); if (b == null && r) b = /유지/.test(x.action || '') ? r.cur : /OFF/i.test(x.action || '') ? 0 : null;
       if (!r) { warn.push(`${id || '(id 없음)'}: 시트에 없는 행이라 뺐습니다`); continue; }
       if (b == null || b < 0) { warn.push(`${id}: 금액을 읽지 못해 뺐습니다`); continue; }
       if (rows.has(id)) warn.push(`${id}: 두 번 나와 뒤의 것을 썼습니다`);
@@ -916,15 +923,18 @@
       const has = Object.keys(d).length > 0, gap = has ? dayMean(T, r, daysOf(T, r, n, d)) - dayMean(T, r, daysOf(T, r, r.cur)) : 0;
       rows.set(id, { id, action: has ? (gap > 0.5 ? '증액' : gap < -0.5 ? '감액' : '요일별') : real, budget: n, days: has ? d : null, reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(Array.isArray(x.evidence) ? x.evidence.map(e => ({ id, ...e })) : []) });
     }
-    const lost = acts ? T.scope.filter(r => (r.state === 'run' || r.state === 'off') && !rows.has(r.id)) : [];      // action 이 없는 답은 바꾸는 그룹만 적던 예전 형식
-    if (lost.length) warn.push(`답에 빠진 그룹 ${lost.length}개: ${lost.map(r => r.id).join(', ')}. 지금 금액을 그대로 둡니다`);
+    const lost = T.scope.filter(r => (r.state === 'run' || r.state === 'off') && !rows.has(r.id)).map(r => r.id);
+    if (lost.length) warn.push(`답에 빠진 그룹 ${lost.length}개: ${lost.join(', ')}. 지금 금액을 그대로 둡니다${acts ? '' : '. 바꾸는 그룹만 적던 예전 형식의 답으로 보입니다'}`);
     (o.ideas || []).forEach((x, i) => {
       const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });
     });
     const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply), lines: (Array.isArray(x.lines) ? x.lines : x.lines != null ? [x.lines] : []).map(v => parseInt(String(v).replace(/\D/g, ''), 10)).filter(v => v > 0), ids: [...new Set((Array.isArray(x.ids) ? x.ids : x.id ? [x.id] : []).map(v => String(v).trim().toUpperCase()))].filter(v => by.has(v)) })).filter(x => x.comment || x.reply);
-    return { summary: text1(o.summary), rows, ideas, agency, warn };
+    return { summary: text1(o.summary), rows, ideas, agency, warn, lost };
   }
+
+  // 답에 빠진 그룹만 같은 대화에서 다시 묻는 글
+  const askLost = (T, ids) => [`방금 답의 rows에 아래 그룹 ${ids.length}개가 빠졌습니다. 이 그룹만 같은 JSON 형식(\`\`\`json 블록, rows만)으로 답해 주세요. 바꾸지 않아도 action은 유지, budget은 지금 금액으로 적고 reason을 한 문장 적어 주세요. 앞에서 답한 그룹은 다시 적지 마세요.`, '', 'id|매체 상품|비용출처|기획전|그룹|지금 하루 금액', ...T.scope.filter(r => ids.includes(r.id)).map(r => `${r.id}|${r.media} ${r.product}|${r.src}|${r.pno}|${r.grp}|${r.cur ? won(r.cur) : 'OFF'}`)].join('\n');
 
   // 고친 금액(st: {행id: {s:'ok', v: 하루 금액, d: {날짜: 그날 금액}}}, 새로 해볼 것은 'i0': {s:'ok'|'hold', v})을 반영한 금액과 한도 확인
   function check(T, ans, st = {}) {
@@ -1146,7 +1156,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);

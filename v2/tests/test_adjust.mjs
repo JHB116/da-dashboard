@@ -85,7 +85,7 @@ test('근거 숫자를 표와 맞춰 본다', () => {
 });
 test('답 읽기: 코드블록 없이도 · 끝 쉼표 · 모르는 행 · 깨진 답', () => {
   const T = build(), a = A.parseAnswer(T, '설명 {참고} {"rows":[{"id":"K01","budget":"70,000",},{"id":"Z9","budget":1},{"id":"K04","budget":"OFF"},{"id":"K05","budget":90000}],"ideas":[]}');
-  assert.equal(a.rows.get('K01').budget, 70000); assert.equal(a.rows.get('K04').budget, 0); assert.equal(a.rows.size, 2); assert.equal(a.warn.length, 2);
+  assert.equal(a.rows.get('K01').budget, 70000); assert.equal(a.rows.get('K04').budget, 0); assert.equal(a.rows.size, 2); assert.equal(a.warn.length, 3); assert.match(a.warn[2], /빠진 그룹/);
   assert.throws(() => A.parseAnswer(T, '{"rows":[{"id":'), /JSON/);
 });
 test('내보내기: 시트 줄 순서 · 빈 줄 · 대상 아닌 행 유지', () => {
@@ -436,7 +436,7 @@ test('Claude 답: 모든 그룹을 받고 유지 · 어긋난 금액 · 빠진 �
   assert.deepEqual([...a.rows.values()].filter(x => x.action !== '유지').map(x => [x.id, x.action]), [['K03', '증액'], ['K04', 'OFF']]);
   assert.deepEqual(A.check(T, ans(T, { rows: all }), okAll(ans(T, { rows: all }))).val, A.check(T, null, {}).val);
   const b = ans(T, { rows: [{ id: 'K03', action: '유지', budget: 150000 }] }); assert.match(b.warn[0], /K03: 답에는 '유지'/); assert.match(b.warn[1], /빠진 그룹 10개/); assert.equal(b.rows.get('K03').budget, 150000);
-  assert.deepEqual(ans(T, { rows: [{ id: 'K03', budget: 150000 }] }).warn, []);      // 예전 형식
+  { const w = ans(T, { rows: [{ id: 'K03', budget: 150000 }] }).warn; assert.equal(w.length, 1); assert.match(w[0], /빠진 그룹 10개.*예전 형식/); }      // 바꾸는 그룹만 적은 답도 빈 행의 이유를 알린다
 });
 
 test('날짜별 적용 금액: 그날만 다르게 정하면 시트 열 · 전달문 · 합계 · 총예산에 그대로 들어간다', () => {
@@ -465,7 +465,15 @@ test('당일 파일: 주문고객수 = 총결제고객수, 거래액 = 총결제
   const m = go('AF코드,AF코드명,고객,거래액,신규고객수,신규거래액,첫구매고객수,첫구매거래액').now.miss; assert.match(m, /총결제고객수\(주문고객수\) 열을 찾지 못했습니다.*AF코드, AF코드명, 고객, 거래액/); assert.ok(!/가입/.test(m));
   assert.match(go('AF코드,AF코드명,주문고객수,금액합').nowErr, /거래액 열이 없습니다.*주문고객수, 금액합/); assert.match(go('코드,이름,고객').nowErr, /제목 줄.*코드, 이름, 고객|제목 줄.*AF0/);
 });
-test('일자별 실적: 기간 합과 같고 최근 날부터', () => {
+test('일자별 실적: 기간 합과 같고 이른 날부터', () => {
   const T = build(), r = row(T, 'K03'), l = A.daily(T, r.idx, 'd7'), z = A.sums(T, r.idx, 'd7');
-  assert.ok(l.length > 1 && l[0].n > l[1].n); for (const k of ['cost', 'trev', 'imp']) assert.equal(l.reduce((a, x) => a + x.o[k], 0), z[k]);
+  assert.ok(l.length > 1 && l[0].n < l[1].n); for (const k of ['cost', 'trev', 'imp']) assert.equal(l.reduce((a, x) => a + x.o[k], 0), z[k]);
+});
+
+test('답 읽기: 나뉜 JSON을 합치고, id · 금액 표기가 달라도 읽고, 빠진 그룹을 알려 준다', () => {
+  const T = build(), j = o => '```json\n' + JSON.stringify(o) + '\n```', p = t => A.parseAnswer(T, t);
+  const a = p(j({ summary: 's', rows: [{ id: 'K01', action: '유지', budget: '현재 금액' }, { id: 'K2', action: 'OFF' }], ideas: [{ title: 'x' }] }) + '이어서' + j({ rows: [{ id: 'K03 가을여성', action: '증액', budget: 130000 }], ideas: [{ title: 'y' }] }));
+  assert.deepEqual([...a.rows.values()].map(x => [x.id, x.action, x.budget]), [['K01', '유지', 50000], ['K02', 'OFF', 0], ['K03', '증액', 130000]]); assert.equal(a.summary, 's'); assert.equal(a.ideas.length, 2);
+  assert.ok(a.lost.includes('K04') && !a.lost.includes('K05')); assert.match(a.warn.join(), /답에 빠진 그룹/); assert.match(A.askLost(T, a.lost), /K04\|카카오 비즈보드/);
+  const b = p(j({ rows: [{ id: 'K01', budget: 60000 }, { id: 'K03', budget: 1 }], ideas: [{ title: 'x' }] }) + j({ rows: [{ id: 'K03', budget: 120000 }], ideas: [{ title: 'x2' }] })); assert.equal(b.rows.get('K01').budget, 60000); assert.equal(b.rows.get('K03').budget, 120000); assert.equal(b.ideas.length, 1);
 });
