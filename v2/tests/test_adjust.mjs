@@ -94,7 +94,6 @@ test('내보내기: 시트 줄 순서 · 빈 줄 · 대상 아닌 행 유지', (
   assert.deepEqual(col, ['50,000', '50,000', '130,000', 'OFF', '', '93,333', '50,000', '', '100,000', '50,000', 'OFF', '210,000', '50,000']);
   const all = A.sheetColumn(T, ck, true).split('\n').map(l => l.split('\t'));
   assert.deepEqual(all[6], ['50,000', '50,000', '', '', '', '']); assert.deepEqual(all[4], ['', '', '50,000', '', '', '']); assert.equal(all[2][5], '130,000');
-  const msg = A.agency(T, ck); assert.match(msg, /100,000원 → 130,000원/); assert.match(msg, /OFF/);
   assert.equal(A.logItems(T, a, { ...st, K04: { s: 'hold' } }, A.check(T, a, { ...st, K04: { s: 'hold' } })).find(x => /골프/.test(x.name)).status, 'hold');
 });
 test('요약: 한도 · 지면 운영 · 원칙이 들어가고 체크용 열은 빠진다', () => {
@@ -201,11 +200,11 @@ test('내일을 조정할 때 오늘 쓴 돈은 당일 실적의 마감 예상�
   const T0 = build({ ...MONTH, apply: '2026-12-23' }), T = build({ ...MONTH, apply: '2026-12-23', today: today() });
   assert.equal(T0.pools.카카오.spent, 290000 + 300000); assert.ok(T.pools.카카오.spent < T0.pools.카카오.spent); assert.ok(!T.alerts.some(a => /최신/.test(a.title)));
 });
-test('여러 날 적용: 금~일 열만 채우고 요약 · 전달문에 기간이 들어간다', () => {
+test('여러 날 적용: 금~일 열만 채우고 요약에 기간이 들어간다', () => {
   const T = build({ ...MONTH, apply: '2026-12-25', to: '2026-12-27' }), a = ans(T, { rows: [{ id: 'K04', budget: 40000 }], ideas: [{ title: '홈피드', src: '거래액확대', pno: '900001', product: '홈피드', budget: 30000 }] }), ck = A.check(T, a, okAll(a));
   assert.equal(T.span, 3); assert.equal(A.sheetColumn(T, ck, false).split('\n')[3], '40,000\t40,000\t40,000');
   assert.deepEqual(A.newRows(T, ck).split('\t').slice(-7), ['', '', '', '', '30,000', '30,000', '30,000']);
-  assert.match(A.agency(T, ck), /12\/25\(금\)~12\/27\(일\)/); assert.match(A.prompt(T), /3일치를 한 번에/);
+  assert.match(A.prompt(T), /3일치를 한 번에/);
   assert.equal(build({ ...MONTH, to: '2026-12-31' }).to, T.end); assert.equal(build(MONTH).span, 1);
 });
 test('월 목표를 넘겨도 지금 세팅에서 늘리지 않으면 복사를 막지 않는다', () => {
@@ -439,10 +438,10 @@ test('Claude 답: 모든 그룹을 받고 유지 · 어긋난 금액 · 빠진 �
   { const w = ans(T, { rows: [{ id: 'K03', budget: 150000 }] }).warn; assert.equal(w.length, 1); assert.match(w[0], /빠진 그룹 10개.*예전 형식/); }      // 바꾸는 그룹만 적은 답도 빈 행의 이유를 알린다
 });
 
-test('날짜별 적용 금액: 그날만 다르게 정하면 시트 열 · 전달문 · 합계 · 총예산에 그대로 들어간다', () => {
+test('날짜별 적용 금액: 그날만 다르게 정하면 시트 열 · 합계 · 총예산에 그대로 들어간다', () => {
   const o = { ...MONTH, to: '2026-12-27' }, T = build(o), one = (t, id, i) => A.sheetColumn(T, t, false).split('\n')[i].split('\t');
   const ck = A.check(T, null, { K03: { s: 'ok', d: { '2026-12-26': 40000 } } }); assert.deepEqual(one(ck, 'K03', 2), ['100,000', '100,000', '100,000', '100,000', '40,000', '100,000']);
-  assert.equal(ck.val.get('K03'), 90000); assert.deepEqual([...ck.chg], ['K03']); assert.match(A.agency(T, ck), /12\/26\(토\) 100,000원 → 40,000원/);
+  assert.equal(ck.val.get('K03'), 90000); assert.deepEqual([...ck.chg], ['K03']);
   const b = A.check(T, null, { K03: { s: 'ok', v: 120000, d: { '2026-12-27': 0 } } }); assert.deepEqual(one(b, 'K03', 2), ['120,000', '120,000', '120,000', '120,000', '120,000', 'OFF']); assert.equal(A.logItems(T, null, { K03: { s: 'ok', v: 120000 } }, b)[0].what, '12/22(화)~12/26(토) 100,000 → 120,000, 12/27(일) 100,000 → OFF');
   const cap = t => t.caps.find(x => x.c.pno === '900003').done, z = A.check(T, null, {}); assert.equal(cap(A.check(T, null, { K06: { s: 'ok', d: { '2026-12-23': 50000 } } })), cap(z) - 93333 + 50000);
   assert.match(A.check(T, null, { K03: { s: 'ok', d: { '2026-12-26': 1000 } } }).errors.join(), /최소/);

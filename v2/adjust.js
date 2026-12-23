@@ -1201,17 +1201,6 @@
     T.sheet.days.forEach((n, i) => { if (n < T.apply || n > Math.min(T.to, lastDay(T, r))) return; const z = out[out.length - 1]; if (z && z.a === p[i] && z.b === l[i]) z.to = n; else out.push({ from: n, to: n, a: p[i], b: l[i] }); });
     return out;
   }
-  function agency(T, ck) {
-    const L = [`[${spanName(T)} DA 조정 요청]`], ch = T.scope.filter(r => ck.chg.has(r.id)).map(r => ({ r, l: changes(T, ck, r) })), nm = r => `${r.media} ${r.product} / ${r.name && !sq(r.grp).includes(sq(r.name)) ? r.name + ' / ' : ''}${r.grp}${r.gid ? ` (${r.gid})` : ''}`;
-    const part = (t, l) => { if (l.length) L.push('', t, ...l.map(x => `- ${x}`)); }, off = x => x.l.every(z => !z.b), on = x => !off(x) && x.l.every(z => !z.a), one = v => (v ? won(v) + '원' : 'OFF');
-    const text = l => (l.length === 1 ? `${one(l[0].a)} → ${one(l[0].b)}` : l.filter(z => z.a !== z.b).map(z => `${md(z.from)}${z.to > z.from ? `~${md(z.to)}` : ''} ${one(z.a)} → ${one(z.b)}`).join(', '));
-    part('일예산 변경', ch.filter(x => x.l.length && !off(x) && !on(x)).map(x => `${nm(x.r)}: ${text(x.l)}`));
-    part('OFF', ch.filter(x => x.l.length && off(x)).map(x => nm(x.r)));
-    part('다시 ON', ch.filter(on).map(x => `${nm(x.r)}: ${x.l.length === 1 ? one(x.l[0].b) : text(x.l)}`));
-    const by = new Map(T.scope.map(r => [r.id, r]));
-    part('추가 요청', ck.ideas.filter(k => k.s === 'ok').map(({ x, v }) => `${x.id ? nm(by.get(x.id)) : [x.media, x.product, x.pno && `기획전 ${x.pno}`].filter(Boolean).join(' / ')}: ${x.title}${v && !x.id ? ` (일예산 ${won(v)}원)` : ''}${x.todo ? `\n  ${x.todo}` : ''}`));
-    return L.length > 1 ? L.join('\n') : '';
-  }
   function logItems(T, ans, st, ck) {
     const out = [], what = (r, v) => (!v ? 'OFF' : !r.cur ? `다시 ON ${won(v)}` : `${won(r.cur)} → ${won(v)}`);
     for (const r of T.scope) {
@@ -1235,7 +1224,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, dayColumn, sheetTable, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
