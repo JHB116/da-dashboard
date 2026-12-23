@@ -73,7 +73,7 @@ test('e영업: 총액이 없는 기획전으로 새 지면을 켤 수 없다', (
 });
 test('매체 예산 · 최소 일예산을 넘거나 모자라면 막고, 맞추기로 해결된다', () => {
   const T = build(), a = ans(T, { rows: [{ id: 'K03', budget: 400000 }], ideas: [{ title: '홈피드', src: '거래액확대', pno: '900001', product: '홈피드', budget: 50000 }] });
-  assert.equal(A.check(T, a, {}).errors.length, 0);                     // 승인 전에는 지금 금액
+  const c0 = A.check(T, a, {}); assert.equal(c0.val.get('K03'), 400000); assert.equal(c0.pools.네이버.done, 150000);      // 행 제안은 바로 적용 금액이 되고, 새로 해볼 것은 승인해야 들어간다
   let ck = A.check(T, a, okAll(a)); assert.match(ck.errors.join(), /카카오/); assert.equal(ck.pools.네이버.done, 200000);
   const st = okAll(a); for (const m of A.MEDIA) { const f = A.rebalance(T, a, st, m); for (const k in f) st[k] = { s: 'ok', v: f[k] }; }
   ck = A.check(T, a, st); assert.deepEqual(ck.errors, []); assert.ok(Math.abs(ck.pools.카카오.done - T.pools.카카오.avail) <= 1000);
@@ -437,4 +437,21 @@ test('Claude 답: 모든 그룹을 받고 유지 · 어긋난 금액 · 빠진 �
   assert.deepEqual(A.check(T, ans(T, { rows: all }), okAll(ans(T, { rows: all }))).val, A.check(T, null, {}).val);
   const b = ans(T, { rows: [{ id: 'K03', action: '유지', budget: 150000 }] }); assert.match(b.warn[0], /K03: 답에는 '유지'/); assert.match(b.warn[1], /빠진 그룹 10개/); assert.equal(b.rows.get('K03').budget, 150000);
   assert.deepEqual(ans(T, { rows: [{ id: 'K03', budget: 150000 }] }).warn, []);      // 예전 형식
+});
+
+test('날짜별 적용 금액: 그날만 다르게 정하면 시트 열 · 전달문 · 합계 · 총예산에 그대로 들어간다', () => {
+  const o = { ...MONTH, to: '2026-12-27' }, T = build(o), one = (t, id, i) => A.sheetColumn(T, t, false).split('\n')[i].split('\t');
+  const ck = A.check(T, null, { K03: { s: 'ok', d: { '2026-12-26': 40000 } } }); assert.deepEqual(one(ck, 'K03', 2), ['100,000', '100,000', '100,000', '100,000', '40,000', '100,000']);
+  assert.equal(ck.val.get('K03'), 90000); assert.deepEqual([...ck.chg], ['K03']); assert.match(A.agency(T, ck), /12\/26\(토\) 100,000원 → 40,000원/);
+  const b = A.check(T, null, { K03: { s: 'ok', v: 120000, d: { '2026-12-27': 0 } } }); assert.deepEqual(one(b, 'K03', 2), ['120,000', '120,000', '120,000', '120,000', '120,000', 'OFF']); assert.equal(A.logItems(T, null, { K03: { s: 'ok', v: 120000 } }, b)[0].what, '12/22(화)~12/26(토) 100,000 → 120,000, 12/27(일) 100,000 → OFF');
+  const cap = t => t.caps.find(x => x.c.pno === '900003').done, z = A.check(T, null, {}); assert.equal(cap(A.check(T, null, { K06: { s: 'ok', d: { '2026-12-23': 50000 } } })), cap(z) - 93333 + 50000);
+  assert.match(A.check(T, null, { K03: { s: 'ok', d: { '2026-12-26': 1000 } } }).errors.join(), /최소/);
+  const a = ans(T, { rows: [{ id: 'K03', action: '증액', budget: 100000, days: { '2026-12-26': 150000, 일: 150000, '2026-12-30': 1 }, reason: 'r' }] }); assert.deepEqual(a.rows.get('K03').days, { '2026-12-26': 150000, '2026-12-27': 150000 }); assert.equal(a.rows.get('K03').action, '증액');
+  assert.deepEqual(one(A.check(T, a, {}), 'K03', 2).slice(3), ['100,000', '150,000', '150,000']); assert.equal(A.check(T, a, { K03: { s: 'ok', v: 100000 } }).chg.size, 0);
+  assert.match(A.prompt(T), /"days":\{"2026-12-27"/); assert.ok(!/"days"/.test(A.prompt(build(MONTH))));
+});
+test('이번 주 예상 ROAS = (이번 주 로우 + 당일 실적) ÷ 광고비, 순결제는 65%', () => {
+  const text = '매체명\t상품명\t비용출처\t기획전 번호\tAF코드이름\t총결제거래액\t총결제고객수\n카카오\t모먼트\t거래액확대\t900001\t가을여성(ADID)\t200,000\t3', T = build({ today: { date: '2026-12-22', hour: 12, text } }), k = T.scope.find(r => r.id === 'K01'), w = A.weekRoas(T, [k]);
+  assert.equal(k.now.tpay, 3); assert.equal(w.cost, 48000 + 25000); assert.equal(w.trev, 288000 + 200000); assert.ok(Math.abs(w.net - w.roas * 0.65) < 1e-9);
+  assert.equal(A.weekRoas(build(), [build().scope.find(r => r.id === 'K01')]).roas, 600);
 });
