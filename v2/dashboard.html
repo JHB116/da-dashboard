@@ -350,6 +350,7 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
 .ad .ad2 td.gp{white-space:normal;min-width:130px;max-width:200px}
 .ad .ad2 th.gr{background:#F1F5F9!important}.ad .ad2 th.ga{background:#EEF6FF!important}.ad .ad2 th.gs{background:#ECFDF5!important}
 .ad .ad2 td.gr{color:#64748B}
+.ad .ad2 input.avsel{background:#DBEAFE;border-color:#1E88E5;box-shadow:0 0 0 1px #1E88E5}.ad .ad2.avdrag{user-select:none;-webkit-user-select:none}
 .ad .ad2 tr.kid td{background-color:#FAFBFC;color:#475569;font-size:12px}.ad .ad2 tr.kid td:first-child{padding-left:30px}
 .ad .ad2 th.hot{background:#FDE68A!important}.ad .ad2 th.hot b{color:#78350F}.ad .ad2 td.hot,.ad .ad2 tr:nth-child(even) td.hot{background:#FEF3C7!important;font-size:13.5px;color:#78350F}
 .ad .ad2 td.up,.ad .ad2 input.up{color:#C2410C;font-weight:700}.ad .ad2 td.dn,.ad .ad2 input.dn{color:#1D4ED8;font-weight:700}
@@ -2019,7 +2020,7 @@ function adMode() {
   const m = AD.mode || {}, t = adTarget(), t2 = adTarget('SNS');      // 목표 ROAS 는 총결제(troas). 비어 있으면 월 목표를 환산해 쓴다
   return { mode: m.v === 'eff' ? 'eff' : 'budget', target: t, targetSns: t2, goal: { roas: m.troas || null, jcpa: m.jcpa || AJ.DEF.jcpa, SNS: { roas: m.tsroas || null, jcpa: m.sjcpa || AJ.DEF.jcpa } } };
 }
-const adPrinciples = () => (AD.principles && AD.principles.text) || AJ.PRINCIPLES;
+const adPrinciples = () => ((AD.principles && AD.principles.text) || AJ.PRINCIPLES).replace('집행 3일 미만이거나 ', '');      // 예전에 저장된 원칙에서도 뺀다
 function copyText(txt, msg) {
   const fallback = () => { const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* 아래에서 알림 */ } ta.remove(); toast(ok ? msg : '복사하지 못했습니다. 아래 원문을 펼쳐 직접 복사해 주세요'); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(() => toast(msg), fallback); else fallback();
@@ -2161,7 +2162,7 @@ function adTable(T, st) {
   // 적용 기간의 날짜 칸
   const ds = T.sheet.days.map((n, i) => ({ n, i, iso: C.iso(n) })).filter(x => x.n >= T.apply && x.n <= T.to), dc = (j, c = '') => ` class="${j ? '' : 'bl '}${c}"`;
   const DAYS = { now: r => adCk.plan.get(r.id), ref: r => (r.state !== 'run' ? null : AJ.daysOf(T, r, r.ref)), ai: r => { const a = adAns && adAns.rows.get(r.id); return a ? AJ.daysOf(T, r, a.budget, a.days) : null; }, set: r => adCk.days.get(r.id) };
-  const HEAD = [['now', '지금', '시트에 적힌 금액'], ['ref', '참고안', '단순 규칙으로 낸 비교용 금액'], ['ai', 'Claude 제안', 'Claude 답의 금액'], ['set', '적용 금액', '실제로 복사되는 금액. 첫날을 고치면 뒤 날짜도 같이 바뀌고, 뒤 날짜를 고치면 그날만 바뀝니다']];
+  const HEAD = [['now', '지금', '시트에 적힌 금액'], ['ref', '참고안', '단순 규칙으로 낸 비교용 금액'], ['ai', 'Claude 제안', 'Claude 답의 금액'], ['set', '적용 금액', '실제로 복사되는 금액. 첫날을 고치면 뒤 날짜도 같이 바뀌고, 뒤 날짜를 고치면 그날만 바뀝니다. 여러 칸을 끌어 고른 뒤 Ctrl+C · Ctrl+V 하면 고른 칸만 바뀝니다']];
   // 이번 주 예상 ROAS 두 칸과 당일 실적 네 칸. rs = 그 줄의 시트 행
   const today = (rs, one) => {      // one = 당일 하루만 (펼친 줄)
     const l = T.now ? rs.map(r => AJ.todayOf(T, r)).filter(Boolean) : [], cost = l.reduce((a, x) => a + x.cost, 0), live = rs.filter(r => r.now), now = c => (hasT(c) && live.length ? adWon(live.reduce((a, r) => a + r.now[c], 0)) : '–'), w = one ? (cost > 0 ? { cost, trev: l.reduce((a, x) => a + x.trev, 0) } : null) : AJ.weekRoas(T, rs);
@@ -2188,7 +2189,7 @@ function adTable(T, st) {
     const note = `${r.sig.length ? `<span class="sub">신호: ${esc(r.sig.join(', '))}</span>` : ''}${hs ? `<span class="sub">${esc(hs.date.slice(5))} 조정: ${esc(hs.what)}</span>` : ''}${adLk(r)}`;
     const amt = v => (v ? adWon(v) : 'OFF'), col = (h, x, j) => {
       const v = L[h] && L[h][x.i], p = L.now[x.i], c = v == null || v === p ? '' : v > p ? 'up' : 'dn', none = !v && !p && r.state !== 'off';
-      if (h === 'set' && can && !(r.fixed && none && x.n > T.apply)) return `<td${dc(j, 'gs')}><input type="text" inputmode="numeric" class="won ${c}" data-ad-v="${r.id}"${j ? ` data-day="${x.iso}"` : ''} value="${amt(v)}" aria-label="${r.id} ${AJ.md(x.n)} 적용 금액"></td>`;
+      if (h === 'set' && can && !(r.fixed && none && x.n > T.apply)) return `<td${dc(j, 'gs')}><input type="text" inputmode="numeric" class="won ${c}" data-ad-v="${r.id}" data-dt="${x.iso}"${j ? ` data-day="${x.iso}"` : ''} value="${amt(v)}" aria-label="${r.id} ${AJ.md(x.n)} 적용 금액"></td>`;
       return `<td${dc(j, `${{ ref: 'gr', ai: 'ga', set: 'gs' }[h] || ''} ${h === 'ref' ? '' : c}`)}${h === 'ref' ? ` title="${esc(r.why)}"` : ''}>${v == null || none ? '–' : h === 'now' && !v ? 'OFF' : amt(v)}</td>`;
     };
     return `<tr class="${adCk.chg.has(r.id) ? 'chg' : ''}"><td class="nm2" data-rk="${esc([r.id, r.src, r.product, r.pno, r.name, r.grp].join(RK_SEP))}">${tw(r.key)}<span class="ad-id">${r.id}</span>${esc(r.name || r.grp)}${note}</td><td class="lt gp">${esc(r.grp)}</td><td class="lt">${esc(r.pno || '–')}</td><td class="lt">${esc(r.product)}</td><td class="lt">${esc(r.src)}</td>${adTg(r)}
@@ -2199,7 +2200,7 @@ function adTable(T, st) {
   const daySum = rs => HEAD.map(([h]) => ds.map((x, j) => { const l = rs.map(r => DAYS[h](r)).filter(Boolean); return `<td${dc(j)}><b>${l.length ? adWon(l.reduce((a, d) => a + d[x.i], 0)) : '–'}</b></td>`; }).join('')).join('');
   const one = (t, sub = '', c = '', tip = '') => `<th rowspan="2" class="${c}"${tip ? ` title="${tip}"` : ''}><b>${t}</b>${sub}</th>`;
   const head = `<tr class="h1">${one('캠페인')}${one('그룹', '', 'lt')}${one('기획전번호', '', 'lt')}${one('상품', '', 'lt')}${one('비용출처', '', 'lt')}${one('타겟팅', AD.mix ? '' : '미디어믹스 링크 필요', 'lt')}${one('최적화', '', 'lt')}${one('상태')}${hasC ? one('대행사 코멘트', 'Claude 답변', 'lt') : ''}${HEAD.map(([h, n, tip]) => `<th colspan="${ds.length}" class="gh bl ${{ ref: 'gr', ai: 'ga', set: 'gs' }[h] || ''}" title="${tip}">${n}</th>`).join('')}${one('예상 ROAS(총결제)', '이번 주', 'bl', '(이번 주 로우 + 당일 실적) 총결제거래액 ÷ 광고비')}${one('예상 ROAS(순결제)', '이번 주', 'hot', `예상 ROAS(총결제) × DA 평균 순결제 비중 ${Math.round(AJ.NET * 100)}%`)}${one('당일 광고비', at, 'bl', '당일 실적에 광고비가 없으면 오늘 세팅 금액 × 조회 시각 ÷ 24')}${one('당일 고객수(총결제)', T.now && !hasT('tpay') ? '표에 주문고객수 열 없음' : at)}${one('당일 거래액(총결제)', at)}${one('당일 첫구매고객수', T.now && !hasT('fp') ? '표에 첫구매고객수 열 없음' : at)}${adAns ? one('이유', '', 'lt bl') : ''}${ms.map((m, i) => one(esc(NM[m.k] || m.n), kn, i ? '' : 'bl') + (m.k === 'imp' ? one(`${AJ.md(T.y)} 소진`, '소진율') : '')).join('')}</tr><tr class="h2">${HEAD.map(([h]) => ds.map((x, j) => `<th${dc(j, { ref: 'gr', ai: 'ga', set: 'gs' }[h] || '')}>${AJ.md(x.n)}</th>`).join('')).join('')}</tr>`;
-  return `<section id="adPlan" style="scroll-margin-top:60px"><div class="sec-h"><h2>조정안</h2><span class="desc">적용 금액 칸의 금액이 그대로 복사됩니다. Claude 답을 넣으면 제안 금액이 채워지고, 비우면 제안(없으면 지금) 금액으로 돌아갑니다</span></div>
+  return `<section id="adPlan" style="scroll-margin-top:60px"><div class="sec-h"><h2>조정안</h2><span class="desc">적용 금액 칸의 금액이 그대로 복사됩니다. Claude 답을 넣으면 제안 금액이 채워지고, 비우면 제안(없으면 지금) 금액으로 돌아갑니다. 칸을 끌거나 Shift · Ctrl+클릭으로 여러 개 골라 한꺼번에 붙여넣을 수 있습니다</span></div>
     <div class="bar2"><button class="btn" data-ad="clear">고친 금액 되돌리기</button><button class="btn" data-ad="xall">${adExp.size ? '일자별 모두 접기' : '일자별 모두 펼치기'}</button><label class="field">실적 기간 <select id="adSpan">${AJ.SPANS.map(([v, n]) => `<option value="${v}"${v === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label><span class="hint">${d1 < from ? '아직 실적이 없는 기간입니다' : `${AJ.md(from)}~${AJ.md(d1)}`} · 표를 옆으로 밀면 모든 지표가 나옵니다</span>${AD.mix ? '' : '<button class="btn" data-ad="gomix">타겟팅 보려면 미디어믹스 링크 넣기</button>'}</div>${adCmtList(T, cm)}
     ${[...new Set(T.scope.map(r => r.media))].map(m => { const rs = rows.filter(r => r.media === m); const wide = cm.filter(x => x.wide && (x.wide.media.length ? x.wide.media.includes(m) : AJ.PRODUCTS.some(p => p[0] === m && x.wide.product.includes(p[1])))); return rs.length ? `<div class="grp">${m}</div>${wide.map(x => `<p style="margin:0 0 6px"><b>대행사 · ${esc(x.wide.product.length ? x.wide.product.join(', ') : m)} 전체</b> ${esc(x.text)}</p>`).join('')}<div class="card tbl-wrap"><table class="grid ad2" data-ht="ad-${m}"><thead>${head}</thead><tbody><tr class="tot"><td>${tw('sum-' + m)}<b>${m} 합계</b></td>${'<td></td>'.repeat(hasC ? 8 : 7)}${daySum(rs)}${today(rs)}${adAns ? '<td class="bl"></td>' : ''}${cells([...new Set(rs.flatMap(r => r.idx))], rs, true)}</tr>${kids('sum-' + m, [...new Set(rs.flatMap(r => r.idx))], rs)}${rs.map(tr).join('')}</tbody></table></div>` : ''; }).join('')}</section>`;
 }
@@ -2281,7 +2282,7 @@ document.addEventListener('change', async e => {
     if (v == null && (raw || idea)) { toast('금액은 숫자나 OFF로 적어 주세요'); render(true); return; }
     if (idea) st[ds.adV] = { s: 'ok', v };
     else {
-      if (ds.day) { if (v == null) delete d[ds.day]; else d[ds.day] = v; }
+      if (!ds.day) delete d[ds.dt]; else if (v == null) delete d[ds.day]; else d[ds.day] = v;
       const base = ds.day ? c.v : v; if (base == null && !Object.keys(d).length) delete st[ds.adV]; else st[ds.adV] = { s: 'ok', ...(base == null ? {} : { v: base }), ...(Object.keys(d).length ? { d } : {}) };
     }
     await adSet({ st }); adLater();
@@ -2292,6 +2293,69 @@ document.addEventListener('paste', e => {      // 붙여넣는 즉시 읽는다
   if (t.id !== 'adSheet' && t.id !== 'adAns' && t.id !== 'adNow') return;
   const txt = e.clipboardData && e.clipboardData.getData('text/plain'); if (!txt) return;
   e.preventDefault(); t.id === 'adSheet' ? adSheetIn(txt) : t.id === 'adNow' ? adNowIn(txt) : adAnsIn(txt);
+});
+// 적용 금액 칸 여러 개 고르기 · 복사 · 붙여넣기 (엑셀처럼). 화면을 다시 그려도 남게 'id|날짜'로 기억한다
+const AV = { sel: new Set(), a: null, drag: false, multi: false };
+const avOf = e => (e.target.closest ? e.target.closest('table.ad2 input[data-dt]') : null), avKey = i => `${i.dataset.adV}|${i.dataset.dt}`;
+const avRows = t => [...t.tBodies[0].rows].filter(r => r.querySelector('td[data-rk]')), avDays = t => [...new Set([...t.querySelectorAll('input[data-dt]')].map(i => i.dataset.dt))].sort();
+const avAt = (r, d) => (r && d ? r.querySelector(`input[data-dt="${d}"]`) : null), avFind = k => { const [id, d] = k.split('|'); return document.querySelector(`table.ad2 input[data-ad-v="${id}"][data-dt="${d}"]`); };
+function avPaint() {
+  document.querySelectorAll('input.avsel').forEach(i => i.classList.remove('avsel'));
+  if (S.page !== 'adjust') { AV.sel.clear(); return; }
+  if (AV.sel.size > 1) for (const k of AV.sel) { const i = avFind(k); if (i) i.classList.add('avsel'); }
+}
+function avRange(to) {      // 처음 고른 칸부터 이 칸까지 네모로
+  const from = avFind(AV.a), t = to.closest('table'); if (!from || from.closest('table') !== t) return;
+  const R = avRows(t), D = avDays(t), r = [R.indexOf(from.closest('tr')), R.indexOf(to.closest('tr'))].sort((a, b) => a - b), c = [D.indexOf(from.dataset.dt), D.indexOf(to.dataset.dt)].sort((a, b) => a - b);
+  AV.sel = new Set(R.slice(r[0], r[1] + 1).flatMap(x => D.slice(c[0], c[1] + 1).map(d => avAt(x, d)).filter(Boolean).map(avKey))); avPaint();
+}
+const avBlur = () => { const x = document.activeElement; if (x && x.matches('table.ad2 input[data-dt]')) x.blur(); window.getSelection().removeAllRanges(); };
+document.addEventListener('mousedown', e => {
+  const i = avOf(e); if (e.button !== 0) return;
+  if (!i) { if (AV.sel.size) { AV.sel.clear(); avPaint(); } return; }
+  const k = avKey(i);
+  if (e.shiftKey && AV.a && avFind(AV.a)) { e.preventDefault(); avBlur(); avRange(i); return; }
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); avBlur(); AV.sel.has(k) ? AV.sel.delete(k) : AV.sel.add(k); AV.a = k; avPaint(); return; }
+  AV.a = k; AV.sel = new Set([k]); AV.drag = true; AV.multi = false; AV.fresh = document.activeElement !== i; avPaint();
+});
+document.addEventListener('mouseover', e => {
+  if (!AV.drag) return; const i = avOf(e); if (!i || (!AV.multi && avKey(i) === AV.a)) return;
+  if (!AV.multi) { AV.multi = true; i.closest('table').classList.add('avdrag'); avBlur(); }
+  avRange(i);
+});
+document.addEventListener('mouseup', e => {
+  if (!AV.drag) return; AV.drag = false; document.querySelectorAll('.avdrag').forEach(t => t.classList.remove('avdrag'));
+  const i = avOf(e); if (!AV.multi && AV.fresh && i && i.selectionStart === i.selectionEnd) i.select();      // 한 칸을 누르면 금액 전체를 골라 바로 복사 · 덮어쓰기
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && AV.sel.size) { AV.sel.clear(); avPaint(); } });
+document.addEventListener('copy', e => {
+  if (S.page !== 'adjust' || AV.sel.size < 2) return;
+  const l = [...AV.sel].map(avFind).filter(Boolean); if (!l.length) return;
+  const t = l[0].closest('table'), on = new Set(l), R = avRows(t).filter(r => l.some(i => r.contains(i))), D = avDays(t).filter(d => l.some(i => i.dataset.dt === d));
+  e.clipboardData.setData('text/plain', R.map(r => D.map(d => { const i = avAt(r, d); return on.has(i) ? i.value : ''; }).join('\t')).join('\n')); e.preventDefault(); toast(`${l.length}칸을 복사했습니다`);
+});
+document.addEventListener('paste', async e => {
+  if (S.page !== 'adjust' || !AV.sel.size) return;
+  const act = document.activeElement, inAv = act && act.matches('table.ad2 input[data-dt]'); if (!inAv && /^(INPUT|TEXTAREA|SELECT)$/.test((act || {}).tagName)) return;
+  const txt = ((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/\r/g, '').replace(/\n+$/, ''), M = txt.split('\n').map(l => l.split('\t').map(x => x.trim()));
+  if (!txt.trim() || (AV.sel.size < 2 && M.length === 1 && M[0].length === 1)) return;      // 한 칸에 한 값은 평소 붙여넣기
+  e.preventDefault();
+  const val = x => (/^(off|0)$/i.test(x) ? 0 : /^[–-]?$/.test(x) ? null : AJ.money(x)), bad = M.flat().find(x => x && !/^[–-]$/.test(x) && val(x) == null);
+  if (bad != null) { toast(`'${bad.slice(0, 20)}'은 금액이 아니라 붙여넣지 않았습니다. 숫자나 OFF만 됩니다`); return; }
+  const l = [...AV.sel].map(avFind).filter(Boolean), put = new Map(), one = M.length === 1 && M[0].length === 1; if (!l.length) return;
+  if (one) for (const i of l) put.set(i, val(M[0][0]));
+  else {      // 여러 칸을 복사했으면 고른 범위의 왼쪽 위부터. 고른 범위가 그 배수면 되풀이해 채운다
+    const t = l[0].closest('table'), R = avRows(t), D = avDays(t), ri = l.filter(i => i.closest('table') === t).map(i => R.indexOf(i.closest('tr'))), ci = l.filter(i => i.closest('table') === t).map(i => D.indexOf(i.dataset.dt)), r0 = Math.min(...ri), c0 = Math.min(...ci), H = Math.max(...ri) - r0 + 1, W = Math.max(...ci) - c0 + 1, mh = M.length, mw = Math.max(...M.map(x => x.length));
+    const h = H % mh ? mh : H, w = W % mw ? mw : W;
+    for (let a = 0; a < h; a++) for (let b = 0; b < w; b++) { const i = avAt(R[r0 + a], D[c0 + b]), v = val(M[a % mh][b % mw] || ''); if (i && v != null) put.set(i, v); }
+  }
+  const st = adSt(), by = new Map(); for (const [i, v] of put) { if (!by.has(i.dataset.adV)) by.set(i.dataset.adV, new Map()); by.get(i.dataset.adV).set(i.dataset.dt, v); }
+  if (!put.size) { toast('붙여넣을 수 있는 적용 금액 칸이 없습니다'); return; }
+  for (const [id, m] of by) {
+    const all = [...document.querySelectorAll(`table.ad2 input[data-ad-v="${id}"]`)].every(i => m.has(i.dataset.dt)), vs = [...new Set(m.values())], c = st[id] || {};
+    st[id] = all && vs.length === 1 ? { s: 'ok', v: vs[0] } : { ...c, s: 'ok', d: { ...(c.d || {}), ...Object.fromEntries(m) } };      // 모든 날짜가 같으면 하루 금액으로
+  }
+  avBlur(); await adSet({ st }); render(true); toast(`${put.size}칸의 적용 금액을 바꿨습니다`);
 });
 // 칸을 고치고 바로 버튼을 누르면 change → 다시 그리기가 클릭보다 먼저 일어나 버튼이 안 눌린다 → 마우스를 뗀 뒤에 그린다
 let adDown = false;
@@ -2924,9 +2988,14 @@ function render(keepScroll) {
   SEL.table = SEL.a = SEL.f = null; $id('selbar').hidden = true;
   clearRows();
   const y = window.scrollY, main = $id('main');
+  // 캠페인 조정은 칸을 고칠 때마다 다시 그리므로 표의 스크롤 자리와 입력하던 칸을 그대로 둔다
+  const keep = keepScroll && S.page === 'adjust', act = document.activeElement, foc = keep && act && act.matches('table.ad2 input[data-dt]') ? avKey(act) : '';
+  const pos = keep ? [...main.querySelectorAll('table[data-ht]')].map(t => [t.dataset.ht, t.parentElement.scrollLeft, t.parentElement.scrollTop]) : [];
   try {
     PAGES[S.page](main);
-    applyHidden(); fitSum();
+    applyHidden(); fitSum(); avPaint();
+    for (const [k, l, h] of pos) { const t = main.querySelector(`table[data-ht="${CSS.escape(k)}"]`); if (t) { t.parentElement.scrollLeft = l; t.parentElement.scrollTop = h; } }
+    if (foc) { const i = avFind(foc); if (i) { i.focus({ preventScroll: true }); i.select(); } }
   } catch (e) {
     console.error(e);
     // 어디서 났는지 알 수 있게 함수 이름 · 줄 번호를 같이 보여 준다 (화면을 캡처해 보내 주면 바로 찾을 수 있게)

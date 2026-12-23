@@ -99,7 +99,7 @@ test('내보내기: 시트 줄 순서 · 빈 줄 · 대상 아닌 행 유지', (
 });
 test('요약: 한도 · 지면 운영 · 원칙이 들어가고 체크용 열은 빠진다', () => {
   const T = build(), p = A.prompt(T, { memo: '골프는 재고 부족', similar: A.similarFinder(C.prepare(F.raw())) });
-  assert.match(p, /e영업\|900003\|.*970,000/); assert.match(p, /미운영/); assert.match(p, /골프는 재고 부족/); assert.ok(!p.includes('담당자A') && !/NaN|undefined|Infinity/.test(p));
+  assert.match(p, /e영업\|900003\|.*970,000/); assert.match(p, /미운영/); assert.match(p, /골프는 재고 부족/); assert.match(p, /- 누적 광고비 10만원 미만이면/); assert.ok(!/집행 3일 미만/.test(p)); assert.ok(!p.includes('담당자A') && !/NaN|undefined|Infinity/.test(p));
 });
 test('지난 조정의 전후 실적 · 기록 합치기', () => {
   const T0 = build(), T = build({ logs: [{ date: '2026-12-15', items: [{ key: row(T0, 'K03').key, name: 'x', what: '50,000 → 100,000', status: 'ok' }] }] }), h = A.history(T)[0];
