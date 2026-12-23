@@ -344,14 +344,16 @@
     const newer = only || (a.at && b.at ? b.at >= a.at : last(a) !== last(b) ? last(b) > last(a) : !!b.at || !a.at), w = newer ? b : a, l = newer ? a : b, out = { ...l, ...w };
     for (const k of ['monthly', 'monthly_media']) if (l[k] || w[k]) { const o = out[k] = { ...(w[k] || {}) }; for (const [g, v] of Object.entries(l[k] || {})) o[g] = { ...v, ...(o[g] || {}) }; }
     for (const k of ['weekly', 'weekly_rows']) if (l[k] || w[k]) out[k] = { ...(l[k] || {}), ...(w[k] || {}) };
+    if (l.yearly || w.yearly) { const o = out.yearly = { ...(l.yearly || {}) }; for (const [y, v] of Object.entries(w.yearly || {})) if (!o[y] || (v.ts || 0) >= (o[y].ts || 0)) o[y] = v; }   // 고정한 연간 목표 — 월 목표 파일을 새로 넣어도 남는다
     return out;
   }
-  // ── 연간 KPI 달성률 — 연간 목표 = 월 목표 12개월 합. 실적은 필터를 뺀 DA 전체(series), 전년 = 364일 전 같은 요일 ──
+  // ── 연간 KPI 달성률 — 연간 목표 = 고정한 값(T.yearly[해] = {rev, roas}), 없으면 월 목표 12개월 합. 실적은 필터를 뺀 DA 전체(series), 전년 = 364일 전 같은 요일 ──
   // 예상 = 지금까지 실적 + 남은 날의 전년 같은 요일 실적 × 전년비(이달 7일 이상이면 이달, 아니면 최근 28일). 전년 자료가 없으면 최근 28일 하루 평균 × 남은 날
   function goalYear(ds, series, T, bucket, y) {
     const mon = ((T || {}).monthly || {})[bucket] || {}, keys = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
     const has = keys.filter(k => mon[k] && (mon[k].spend > 0 || mon[k].rev > 0)), last = ds.dn[ds.dn.length - 1], y0 = dnum(`${y}-01-01`), y1 = dnum(`${y}-12-31`);
-    if (!has.length || last < y0) return null;
+    const fx = ((T || {}).yearly || {})[y] || {}, fixed = fx.rev > 0 || fx.roas > 0 ? fx : null;
+    if ((!has.length && !fixed) || last < y0) return null;
     const asof = Math.min(last, y1), live = last < y1, lastDate = iso(last);
     const sum = (a, b, off = 0) => {                              // a~b 를 off 일 당긴 날짜의 합. 전년은 날짜가 하나라도 없으면 null
       const s = { cost: 0, nrev: 0, days: 0 }; let miss = 0;
@@ -374,9 +376,15 @@
       return { key: k, m: i + 1, a, b: e, state: a > asof ? '예정' : now ? '진행 중' : '마감', x: a > asof ? null : sum(a, e), p: sum(a, a > asof ? b : e, 364), full: tg(mon[k]), t: now ? part : tg(mon[k]) };
     });
     const x = sum(y0, asof); if (!x) return null;
-    const t = add(...months.map(m => m.full)), td = add(...months.filter(m => m.state !== '예정').map(m => m.t));
+    const plan = add(...months.map(m => m.full)), pd = add(...months.filter(m => m.state !== '예정').map(m => m.t)), t = plan ? { ...plan } : { cost: 0, nrev: 0 };
+    let td = pd || { cost: 0, nrev: 0 };
+    if (fixed) {                                                  // 오늘까지 목표 = 고정한 연간 목표 × 월 목표에서 오늘까지가 차지하는 비중(월 목표가 없으면 날짜 비중)
+      const f = plan && plan.nrev > 0 ? pd.nrev / plan.nrev : (asof - y0 + 1) / (y1 - y0 + 1);
+      if (fx.rev > 0) { t.nrev = fx.rev; td = { ...td, nrev: fx.rev * f }; }
+      if (fx.roas > 0) { t.roas = fx.roas; td = { ...td, roas: fx.roas }; }
+    }
     const cur = months[am - 1], ws = asof - (dow(asof) + 6) % 7, wk = ((T.weekly || {})[iso(ws)]) || null;
-    const out = { y, asof, live, el: asof - y0 + 1, days: y1 - y0 + 1, left: y1 - asof, missing: has.length < 12 ? keys.filter(k => !has.includes(k)) : [], months, avg28, byMonth: byM, noPrev: !sum(asof + 1, y1, 364) && live,
+    const out = { y, asof, live, el: asof - y0 + 1, days: y1 - y0 + 1, left: y1 - asof, missing: has.length < 12 ? keys.filter(k => !has.includes(k)) : [], months, fixed, plan, avg28, byMonth: byM, noPrev: !sum(asof + 1, y1, 364) && live,
       year: { x, p: sum(y0, asof, 364), t, td, fc: fc(x, y1) } };
     out.need = live && t ? { cost: Math.max(0, t.cost - x.cost) / out.left, nrev: Math.max(0, t.nrev - x.nrev) / out.left } : null;
     if (live) {
@@ -513,7 +521,7 @@
   const api = {
     BASE, METRIC_LIST, METRIC, SUMMARY, DETAIL, COST_BUCKETS, EVENTS, WD,
     normCost, bucketValues, div, pct, dnum, iso, dow, monthDays, weekInfo,
-    goalYear, prepare, nameMatcher, rowTest, daily, emptySeries, periods, curIdx, compareIdx, rangeIdx, cmpLabel, cmpName, sumIdx, value,
+    goalYear, mergeTargets, prepare, nameMatcher, rowTest, daily, emptySeries, periods, curIdx, compareIdx, rangeIdx, cmpLabel, cmpName, sumIdx, value,
     mergeBackup, mergeAf, mergeQuality, tree, children, keyWhere, periodTarget, rangeTarget, sumTargets, fmtNum, fmt, unit, scaled, signed, additive,
   };
   root.DaCalc = api;

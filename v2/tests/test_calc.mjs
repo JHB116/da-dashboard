@@ -146,3 +146,17 @@ test('연간 KPI: 연간 목표 = 월 목표 합, 진행 중인 달은 오늘까
   const p = C.goalYear(r, s, T, 'TOTAL', 2025); assert.equal(p, null);                              // 목표가 없는 해
   T.monthly.TOTAL['2025-03'] = { spend: 1, rev: 1 }; const q = C.goalYear(r, s, T, 'TOTAL', 2025); assert.deepEqual([q.live, q.el, q.year.p, q.month, q.missing.length], [false, 365, null, undefined, 11]);
 });
+
+test('연간 KPI: 고정한 연간 목표가 월 목표 합보다 앞서고, 월 목표를 새로 넣어도 남는다', () => {
+  const ds = [], cost = [], nrev = [], d = [];
+  for (let n = C.dnum('2026-01-01'); n <= C.dnum('2026-06-30'); n++) { d.push(ds.length); ds.push(C.iso(n)); cost.push(100); nrev.push(400); }
+  const r = C.prepare({ dates: ds, dims: {}, n: ds.length, f: { d, cost, nrev } }), mon = {};
+  for (let m = 1; m <= 12; m++) mon[`2026-${String(m).padStart(2, '0')}`] = { spend: 3000, rev: m <= 6 ? 10000 : 30000 };
+  const old = { file: 'a', at: 1, monthly: { TOTAL: mon } }, yr = { yearly: { 2026: { rev: 120000, roas: 500, ts: 1 } }, monthly: {} };
+  const T = C.mergeTargets(C.mergeTargets(old, yr, true), { file: 'b', at: 2, monthly: { TOTAL: mon } }, true);
+  assert.deepEqual([T.file, T.yearly[2026].rev], ['b', 120000]);
+  const G = C.goalYear(r, { cost, nrev }, T, 'TOTAL', 2026), Y = G.year;
+  assert.deepEqual([Y.t.nrev, Y.t.cost, Y.t.roas, Y.td.nrev, G.plan.nrev], [120000, 36000, 500, 30000, 240000]);   // 상반기 비중 25%
+  assert.ok(Math.abs(G.need.nrev - (120000 - 181 * 400) / 184) < 1e-9);
+  assert.equal(C.goalYear(r, { cost, nrev }, { yearly: T.yearly }, 'TOTAL', 2026).year.t.nrev, 120000);                          // 월 목표가 없어도
+});
