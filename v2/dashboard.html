@@ -2226,6 +2226,7 @@ function adExport(T, d) {
   return `<section><div class="sec-h"><h2>반영하기</h2><span class="desc">매체 어드민에는 직접 입력합니다</span></div><div class="card pad${bad ? ' warn' : ''}">
     ${bad ? `<p style="margin:0 0 4px"><b>아래 ${ck.errors.length}건 때문에 복사와 저장을 막아 두었습니다</b></p>` : ''}${ck.errors.map((x, i) => `<p class="neg" style="margin:4px 0">${esc(x)}${ck.errFit[i] ? ` <button class="btn" data-ad-fit="${esc(ck.errFit[i])}">${T.limits.some(p => p.key === ck.errFit[i]) ? '예산에' : '총예산에'} 맞춰 줄이기</button>` : ''}</p>`).join('')}${ck.warns.map(x => `<p style="margin:2px 0">${esc(x)}</p>`).join('')}
     <div class="bar2"><button class="btn pri" data-ad="col"${bad ? ' disabled' : ''}>${AJ.spanName(T)} 일예산 열 복사</button>${T.to < T.end ? `<button class="btn" data-ad="cols"${bad ? ' disabled' : ''}>${AJ.md(T.apply)}~${AJ.md(T.end)} 열 복사</button>` : ''}${add ? `<button class="btn" data-ad="add"${bad ? ' disabled' : ''}>새 행 복사</button>` : ''}<button class="btn" data-ad="msg"${bad || !msg ? ' disabled' : ''}>전달문 복사</button><button class="btn" data-ad="log"${bad ? ' disabled' : ''}>조정 이력에 저장</button></div>
+    <div class="bar2"><button class="btn" data-ad="csv"${bad ? ' disabled' : ''}>예산시트 양식 CSV 받기</button><span class="field">하루씩 열 복사</span>${T.sheet.days.filter(n => n >= T.apply && n <= T.to).map(n => `<button class="btn" data-ad-day="${n}"${bad ? ' disabled' : ''}>${AJ.md(n)}</button>`).join('')}</div>
     <p class="hint">${bad ? '버튼 위의 빨간 줄을 고치면 바로 복사할 수 있습니다. 맞춰 줄이기를 누르면 적용 금액이 줄인 금액으로 바뀝니다.' : '일예산 열은 예산시트의 첫 데이터 행에 맞춰 붙이면 됩니다. 총액이 정해진 행은 남은 날 금액도 함께 바뀌니 여러 날 열을 복사하세요.'}${d.log ? ` 이력에 ${d.log.length}건 저장됨.` : ' 이력에 저장하면 다음 요약에 결과가 함께 들어갑니다.'}</p>
     ${msg ? `<div class="grp">대행사 전달문</div><pre>${esc(msg)}</pre>` : ''}</div></section>`;
 }
@@ -2244,7 +2245,12 @@ document.addEventListener('click', async e => {
     for (const [id, n] of Object.entries(v)) { const r = adT.scope.find(x => x.id === id), c = st[id] || {}; if (n !== r.cur || adCk.chg.has(id) || c.v != null || (adAns && adAns.rows.has(id))) { st[id] = { s: 'ok', v: n }; if (n !== r.cur) did.push(`${id} ${adWon(r.cur)} → ${n ? adWon(n) : 'OFF'}`); } }
     await adSet({ st }); render(true); toast(did.length ? `${did.length}행의 적용 금액을 바꿨습니다: ${did.slice(0, 6).join(', ')}${did.length > 6 ? ' 외' : ''}` : '이미 맞아서 바뀐 행이 없습니다'); return;
   }
+  if (ds.adDay) { copyText(AJ.dayColumn(adT, adCk, +ds.adDay), `${AJ.md(+ds.adDay)} 일예산 ${adT.sheet.lines}행을 복사했습니다. 시트의 ${AJ.md(+ds.adDay)} 세팅 열 첫 데이터 행에 붙여넣으세요`); return; }
   switch (ds.ad) {
+    case 'csv': {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + AJ.sheetTable(adT, adCk).map(r => r.map(v => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\r\n')], { type: 'text/csv' }));
+      a.download = `예산시트_${adApply()}${adT.span > 1 ? `~${C.iso(adT.to)}` : ''}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('CSV를 내려받았습니다'); return;
+    }
     case 'paste': adPaste = true; render(true); $id('adSheet').focus(); return;
     case 'fetch': adFetch(); return;
     case 'link': adNet = ''; AD.mode = { ...(AD.mode || {}), link: '', ts: Date.now() }; await adSave(); render(true); return;

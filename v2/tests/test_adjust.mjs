@@ -533,3 +533,11 @@ test('시트에 행이 없는 지출은 날짜마다 금액을 적는다', () =>
   const T = A.build(A.parseSheet(F.sheet(), '2026-12-23'), A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-22'))), { apply: '2026-12-23', budget: {} });
   assert.match(T.alerts.flatMap(a => a.list).join(), /다른행사 .*: 12\/21\(월\) 30,000원, 12\/22\(화\) 30,000원/); assert.match(T.alerts.find(a => a.title === '꺼진 그룹에서 소진').text, /^N03 .*12\/22\(화\) 30,000원 소진/);
 });
+
+test('예산시트 양식 표와 하루치 열: 적용 기간의 세팅 칸만 바뀐다', () => {
+  const T = build({ apply: '2026-12-23', to: '2026-12-27' }), ck = A.check(T, null, { K03: { s: 'ok', v: 130000, d: { '2026-12-26': 90000 } }, K04: { s: 'ok', v: 0 } }), t = A.sheetTable(T, ck), src = [T.sheet.head, ...T.sheet.body];
+  assert.equal(t.length, src.length); const set = new Set(T.sheet.setCols.slice(2)), all = A.sheetColumn(T, ck, false).split('\n').map(l => l.split('\t'));
+  t.forEach((r, i) => r.forEach((v, j) => { if (!i || !set.has(j)) assert.equal(v, src[i][j] || ''); else assert.equal(v, all[i - 1][[...set].indexOf(j)]); }));
+  T.sheet.days.slice(2).forEach((n, j) => assert.deepEqual(A.dayColumn(T, ck, n).split('\n'), all.map(l => l[j])));
+  assert.equal(A.dayColumn(T, ck, C.dnum('2026-12-26')).split('\n')[2], '90,000'); assert.equal(A.dayColumn(T, ck, C.dnum('2026-12-24')).split('\n')[3], 'OFF'); assert.ok(!t.flat().includes('담당자A'));
+});

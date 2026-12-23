@@ -117,7 +117,7 @@
     if (!rows.length) throw new Error('제목 줄 아래에 읽을 행이 없습니다');
     const lastCol = Math.max(...days.map(d => d.i), ...Object.values(c));
     const text2 = cells.slice(h).map(r => Array.from({ length: Math.min(r.length, lastCol + 1) }, (_, i) => String(r[i] || '').replace(/["\t]/g, ' ')).join('\t')).join('\n');
-    return { rows, days: set.map(d => d.n), lines: body.length, body, setCols: set.map(d => d.i), text: text2, hasTotal: c.a >= 0 };
+    return { rows, days: set.map(d => d.n), lines: body.length, body, head: cells[h], lastCol, setCols: set.map(d => d.i), text: text2, hasTotal: c.a >= 0 };
   }
 
   // 그날 세팅 금액 — 총액이 적힌 행은 적힌 날만, 나머지는 비어 있으면 앞날 금액이 이어진다
@@ -1065,7 +1065,18 @@
   // ── 내보내기 ────────────────────────────────────────────────────────
   // 시트에 그대로 붙이는 세팅 일예산 열 — 붙여넣은 표의 줄 순서 · 빈 줄 유지
   function sheetColumn(T, ck, allDays) {
-    const i0 = T.sheet.days.indexOf(T.apply), cols = T.sheet.days.slice(i0, allDays ? undefined : i0 + T.span).map((_, j) => i0 + j), by = new Map(T.rows.map(r => [r.line, r]));
+    const i0 = T.sheet.days.indexOf(T.apply);
+    return sheetCells(T, ck, T.sheet.days.slice(i0, allDays ? undefined : i0 + T.span).map((_, j) => i0 + j)).map(l => l.join('\t')).join('\n');
+  }
+  // 하루치 열 하나
+  const dayColumn = (T, ck, n) => sheetCells(T, ck, [T.sheet.days.indexOf(n)]).map(l => l[0]).join('\n');
+  // 예산시트와 같은 표(제목 줄부터, 행 · 열 순서 그대로)에서 적용 기간의 세팅 칸만 적용 금액으로 바꾼 것
+  function sheetTable(T, ck) {
+    const i0 = T.sheet.days.indexOf(T.apply), cols = Array.from({ length: T.span }, (_, j) => i0 + j), v = sheetCells(T, ck, cols), row = r => Array.from({ length: T.sheet.lastCol + 1 }, (_, i) => r[i] || '');
+    return [row(T.sheet.head), ...T.sheet.body.map((r, l) => { const o = row(r); cols.forEach((c, j) => { o[T.sheet.setCols[c]] = v[l][j]; }); return o; })];
+  }
+  function sheetCells(T, ck, cols) {
+    const by = new Map(T.rows.map(r => [r.line, r]));
     return T.sheet.body.map((cells, line) => { const r = by.get(line); return cols.map(i => {
       const raw = cells[T.sheet.setCols[i]] || '';
       if (!r || !r.scope || r.state === 'wait' || r.state === 'done') return raw;
@@ -1073,7 +1084,7 @@
       if (v === now && !(ck.chg.has(r.id) && v)) return r.state === 'off' ? raw || 'OFF' : now ? won(now) : raw;
       if (!v) return r.fixed && T.sheet.days[i] > lastDay(T, r) ? raw : 'OFF';
       return won(v);
-    }).join('\t'); }).join('\n');
+    }); });
   }
   const spanName = T => (T.span > 1 ? `${md(T.apply)}~${md(T.to)}` : md(T.apply));
   function newRows(T, ck) { return ck.ideas.filter(k => k.s === 'ok' && k.v > 0 && !k.x.id).map(({ x, v }) => ['', x.src, x.media, x.product, '', x.title, '', x.pno, '집행예정', ...T.sheet.days.map(n => (n >= T.apply && n <= T.to ? won(v) : ''))].join('\t')).join('\n'); }
@@ -1224,7 +1235,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, sheetColumn, dayColumn, sheetTable, newRows, agency, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
