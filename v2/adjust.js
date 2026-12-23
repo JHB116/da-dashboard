@@ -150,7 +150,7 @@
         if (!cost) cost = cost0.slice(); cost[i] = 0;
       }
       if (s0 && (m === IG || (!m && isSns[at('ch', i)]))) { let l = sns.get(s0); if (!l) sns.set(s0, l = []); l.push(i); }      // SNS 월 목표에서 쓴 돈 = 인스타그램 외 SNS 매체도 포함
-      if (!m) { if (s0 && isSns[at('ch', i)]) { const k = `SNS ${D('md')[at('md', i)]}`; other.set(k, (other.get(k) || 0) + ds.f.cost[i]); } continue; }
+      if (!m) { if (s0 && isSns[at('ch', i)]) { const k = `SNS ${D('md')[at('md', i)]}`; let l = other.get(k); if (!l) other.set(k, l = []); l.push(i); } continue; }
       const a = at('md', i), b = at('pr', i), pk = a * 100003 + b;
       let p = prMemo.get(pk);
       if (p === undefined) prMemo.set(pk, p = productOf(m, D('pr')[b]) || productOf(m, D('md')[a]));
@@ -159,7 +159,7 @@
         const q = [at('afn', i), at('sub', i), at('camp', i)], qk = q.join('|');
         p = igMemo.get(qk); if (!p) igMemo.set(qk, p = productOf(m, [lab.afn[q[0]], lab.sub[q[1]], lab.camp[q[2]]].join(' ')) || '기타');
       }
-      if (!p || !s) { if (s) { const k = `${m} ${D('pr')[b]}`; other.set(k, (other.get(k) || 0) + ds.f.cost[i]); } continue; }
+      if (!p || !s) { if (s) { const k = `${m} ${D('pr')[b]}`; let l = other.get(k); if (!l) other.set(k, l = []); l.push(i); } continue; }
       const k = `${m}|${p}|${s}|${noOf(i)}`;
       let l = by.get(k); if (!l) by.set(k, l = []);
       l.push(i);
@@ -378,6 +378,9 @@
       r.plan = plan; r.cur = plan[i0] || 0;
       const later = plan.slice(i0).filter(v => v > 0).length, off = isOff(r.status) || isOff(r.set[i0]);
       r.state = off ? 'off' : r.cur > 0 ? 'run' : later ? 'wait' : r.fixed && plan.some(v => v > 0) ? 'done' : 'off';
+      // 언제부터 꺼져 있었는지: y 까지 이어진 OFF 의 첫날. 상태만 OFF 이고 날짜 칸에는 금액이 그대로면 알 수 없다(offAny)
+      const iy = sheet.days.indexOf(y); let j0 = iy; while (j0 > 0 && !plan[j0] && !plan[j0 - 1]) j0--;
+      r.offN = r.state === 'off' && iy >= 0 && !plan[iy] ? sheet.days[j0] : null; r.offAny = r.state === 'off' && r.cur > 0;
       if (off) r.cur = 0;
       r.chg = null; for (let j = 1; j <= i0; j++) if (apply - sheet.days[j] < 3 && !r.fixed && plan[j - 1] !== plan[j] && plan[j - 1] > 0 && plan[j] > 0) r.chg = { n: sheet.days[j], from: plan[j - 1], to: plan[j] };
       r.left = later; r.endN = later ? sheet.days[plan.reduce((a, v, i) => (v > 0 ? i : a), 0)] : null;
@@ -607,6 +610,12 @@
     for (const x of bad) x.r.hint = x.hint;
     // 이번 주 시트에 없는 집행이 지난주부터 돌던 것인지. avg = 지난주 하루 평균(돈을 쓴 날 기준)
     const w0 = T.mon, before = l => { const t = total(X, l, w0 - 7, w0 - 1); return { old: t.cost > 0, avg: t.days ? t.cost / t.days : 0 }; };
+    // 로우에서 바로 찾을 수 있게 어제 쓴 돈을 매체 · 캠페인 · 하위캠페인 · AF코드까지 나눈다 (로우에 적힌 이름 그대로)
+    const detail = (l, all) => {      // all = 어제만이 아니라 로우 전체 기간
+      const m = new Map(), v = (k, i) => String((X.ds.dims[k] || [])[X.at(k, i)] || '');
+      for (const i of l) if ((all || X.ds.dn[X.ds.f.d[i]] === y) && X.ds.f.cost[i]) { const a = ['md', 'pr', 'camp', 'sub', 'af', 'afn'].map(k => v(k, i)), k = a.join('\t'); let o = m.get(k); if (!o) m.set(k, o = { md: a[0], pr: a[1], camp: a[2], sub: a[3], af: a[4], afn: a[5], cost: 0, last: 0 }); o.cost += X.ds.f.cost[i]; o.last = Math.max(o.last, X.ds.dn[X.ds.f.d[i]]); }
+      return [...m.values()].sort((a, b) => b.cost - a.cost);
+    };
     const extra = [], linked = new Set(scope.flatMap(r => r.idx)), sib = new Map();      // sib: 같은 기획전의 다른 그룹은 시트에 있는 로우 → 그 행들
     for (const r of scope) for (const i of r.left0 || []) sib.set(i, [...(sib.get(i) || []), r.id]);
     // 시트의 하위캠페인명이 적히는 칸(하위캠페인 또는 캠페인)에서 시트와 다른 이름이면 그 이름으로, 아니면 소재 이름으로 부른다
@@ -615,12 +624,12 @@
     for (const [k, l] of X.by) if (!k.startsWith(IG)) {
       const [m, p, s, n] = k.split('|'), box = new Map();
       for (const i of l) if (!linked.has(i)) { const a = sib.has(i) ? nameLeft(i) : ''; let o = box.get(a); if (!o) box.set(a, o = []); o.push(i); }
-      for (const [a, free] of box) { const t = total(X, free, y, y); if (t.cost >= 5000) extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, ...before(free), sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || '' }); }
+      for (const [a, free] of box) { const t = total(X, free, y, y); if (t.cost >= 5000) extra.push({ media: m, product: p, src: s, pno: n, cost: t.cost, list: detail(free), ...before(free), sib: a ? sib.get(free[0]) : null, name: a || X.lab.sub[X.at('sub', free[free.length - 1])] || '' }); }
     }
-    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, ...before(o.l), sib: sib.get(o.l[0]) || null, name: o.nm });
+    for (const o of igFree.values()) if (o.c1 >= 5000) extra.push({ media: IG, product: o.p, src: o.s, pno: o.n, cost: o.c1, list: detail(o.l), ...before(o.l), sib: sib.get(o.l[0]) || null, name: o.nm });
     extra.sort((a, b) => b.cost - a.cost);
     const ok = need.filter(r => r.idx.length).length;
-    return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, shared: scope.filter(r => r.shared && r.state === 'run'), other: [...X.other].map(([name, cost]) => ({ name, cost })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
+    return { need: need.length, ok, rate: need.length ? ok / need.length * 100 : null, bad, extra, shared: scope.filter(r => r.shared && r.state === 'run'), from: X.ds.dn[0], other: [...X.other].map(([name, l]) => ({ name, cost: sum(l, i => X.ds.f.cost[i]), list: detail(l, true) })).filter(x => x.cost > 0).sort((a, b) => b.cost - a.cost) };
   }
   // ── 당일 실적 (태블로에서 복사한 표 · 내려받은 CSV) ─────────────────
   // 열은 이름으로 찾는다. 매체 · 비용출처가 없어도 AF코드가 있으면 로우의 같은 AF코드에서 채운다
@@ -721,7 +730,8 @@
     for (const r of T.scope) {
       if (r.sig.includes('UV 끊김')) add(2, 'UV 끊김', `${r.id} ${label(r)}: ${md(T.y)} 클릭 ${won(r.t1.clk)} · UV ${won(r.t1.uv)}. 랜딩 주소와 AF코드를 확인해 주세요.`);
       if (r.sig.includes('과소진') && (!r.mates || r.mates[0] === r)) add(2, '과소진', r.mates ? `${r.mates.map(q => q.id).join(' + ')} ${label(r)} 외: 합친 세팅 ${won(r.mixY.set)}원, 합친 소진 ${won(r.mixY.cost)}원 (${Math.round(r.burn)}%).` : `${r.id} ${label(r)}: 세팅 ${won(r.setY)}원, 소진 ${won(r.t1.cost)}원 (${Math.round(r.burn)}%).`);
-      if (r.state === 'off' && T.y >= T.mon && r.t1.cost >= 5000 && !(r.mates && r.mates.some(q => q.state === 'run'))) add(1, '꺼진 그룹에서 소진', `${r.id} ${label(r)}: ${md(T.y)} ${won(r.t1.cost)}원 소진.`);
+      // 끈 날에는 끄기 전 소진이 남을 수 있어 알리지 않는다. 다음 날에도 쓰면 알린다
+      if ((r.offAny || (r.offN != null && r.offN < T.y)) && T.y >= T.mon && r.t1.cost >= 5000 && !(r.mates && r.mates.some(q => q.state === 'run'))) add(1, '꺼진 그룹에서 소진', `${r.id} ${label(r)}: ${r.offAny ? `상태가 OFF인데(날짜 칸에 OFF가 없어 끈 날은 모름) ${md(T.y)}에` : `${md(r.offN)}부터 OFF인데 ${md(T.y)}에도`} ${won(r.t1.cost)}원 소진.`);
     }
     for (const c of T.caps) {
       if (!c.total && c.rows.some(r => r.state === 'run' || r.state === 'wait')) { add(2, '총예산 없음', `${c.src} 기획전 ${c.pno} ${c.name}: A열에 총예산이 없어 한도를 확인할 수 없습니다.`); continue; }
@@ -732,7 +742,7 @@
     const gid = new Map(); for (const r of T.scope) if (r.gid) gid.set(r.gid, [...(gid.get(r.gid) || []), r]);
     for (const [g, l] of gid) if (new Set(l.map(r => r.product)).size > 1) add(0, '그룹ID 중복', `${g}가 ${l.map(r => `${r.id} ${r.product}`).join(', ')}에 똑같이 적혀 있습니다.`);
     const part = T.y >= T.mon ? T.linked.extra.filter(x => x.sib) : [];
-    if (part.length) add(1, '시트에 없는 그룹이 소진 중', `시트에 있는 기획전인데 그룹 행이 없는 ${part.length}건이 ${md(T.y)}에 ${won(sum(part, x => x.cost))}원을 썼습니다: ${part.slice(0, 5).map(x => `${x.name} ${won(x.cost)}원`).join(', ')}. 켜 둘 그룹이면 시트에 행을 넣고, 아니면 매체에서 꺼졌는지 확인해 주세요.`);
+    if (part.length) add(1, '시트에 없는 그룹이 소진 중', `시트에 있는 기획전인데 그룹 행이 없는 ${part.length}건이 ${md(T.y)}에 ${won(sum(part, x => x.cost))}원을 썼습니다: ${part.slice(0, 5).map(x => `${x.name} ${won(x.cost)}원`).join(', ')}. 켜 둘 그룹이면 시트에 행을 넣고, 아니면 매체에서 꺼졌는지 확인해 주세요. 캠페인과 AF코드는 아래 목록에 있습니다.`);
     const late = T.y >= T.mon ? T.linked.extra.filter(x => x.old && !x.sib) : [];
     if (late.length) add(1, '지난주 기획전이 아직 소진 중', `이번 주 시트에 없는 ${late.length}건이 ${md(T.y)}에 ${won(sum(late, x => x.cost))}원을 썼습니다. 끝난 기획전이면 매체에서 꺼졌는지 확인해 주세요. 아래 목록에 있습니다.`);
     for (const b of T.linked.bad) add(1, '로우와 연결 안 됨', `${b.r.id} ${label(b.r)} (${b.r.src}${b.r.pno ? ' · ' + b.r.pno : ''}): ${b.hint}.`);

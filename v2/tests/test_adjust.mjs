@@ -410,3 +410,19 @@ test('ROAS는 총결제 기준: 로우 · 월 목표 · 당일 순결제 거래�
   const G = build({ ...MONTH, X: X(), today: today(NOW.map((r, i) => (i ? r : r.map(c => (c === '순결제거래액' ? '총결제거래액' : c))))) }); assert.equal(G.now.est, false); assert.ok(Math.abs(k(G).now.trev - 100000) < 1);
   assert.match(A.prompt(T), /포탈 거래액확대 목표 ROAS\(총결제\): 750%/); assert.ok(!/NaN|undefined/.test(A.prompt(N)));
 });
+
+test('꺼진 그룹에서 소진: 끈 날은 넘어가고 다음 날에도 쓰면 알린다', () => {
+  const X2 = A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-22'))), al = (set, st = 'OFF', x = X2, apply = '2026-12-23') => A.build(A.parseSheet(F.sheet(F.ROWS.map(r => (r && r[6] === '2002' ? [...r.slice(0, 8), st, set] : r))), apply), x, { apply, budget: {} }).alerts.filter(a => a.title === '꺼진 그룹에서 소진' && a.text.startsWith('N02')).map(a => a.text);
+  assert.deepEqual(al(['50,000', 'OFF']), []); assert.deepEqual(al(['50,000', '50,000', 'OFF']), []);
+  assert.match(al(['OFF']).join(), /12\/21\(월\)부터 OFF인데 12\/22\(화\)에도 50,000원/);
+  assert.deepEqual(al(['OFF'], 'OFF', X(), '2026-12-22'), []);                       // 월요일 실적만 있으면 언제 껐는지 몰라 하루 기다린다
+  assert.match(al(['50,000']).join(), /끈 날은 모름/); assert.deepEqual(al(['OFF', '50,000'], '집행중'), []);
+});
+test('시트에 없는 집행: 매체 · 캠페인 · 하위캠페인 · AF코드별로 나눠 보여 준다', () => {
+  const w = F.raw(); w.dims.af = w.dims.afn.map((_, i) => 'AF' + i); w.f.af = w.f.afn.slice();
+  const T = build({ X: A.indexRaw(C.prepare(w)) }), x = T.linked.extra.find(e => e.pno === '900088');
+  assert.deepEqual(x.list, [{ md: '페이스북', pr: '전환', camp: '캠페인', sub: '다른행사', af: 'AF' + w.dims.afn.indexOf('다른행사_이미지'), afn: '다른행사_이미지', cost: 30000, last: C.dnum('2026-12-21') }]);
+  const o = T.linked.other.find(e => /유튜브/.test(e.name)); assert.equal(o.cost, 20000 * 21); assert.deepEqual(o.list.map(z => [z.md, z.sub, z.cost, z.last]), [['유튜브', '브랜딩', 420000, C.dnum('2026-12-21')]]);
+  for (const e of T.linked.extra) assert.equal(e.list.reduce((a, o) => a + o.cost, 0), e.cost);
+  assert.equal(build().linked.extra.find(e => e.pno === '900088').list[0].af, '');      // AF코드가 없는 백업
+});
