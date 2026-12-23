@@ -62,9 +62,9 @@ test('e영업: 기획전별 총액(A열 합)이 한도이고 안에서는 옮길
   assert.equal(c.total, 970000); assert.equal(c.spent, 180000); assert.equal(c.rest, 790000);
   const ok = ans(T, { rows: [{ id: 'K07', budget: 50000 }, { id: 'N03', budget: 150000 }] });
   assert.deepEqual(A.check(T, ok, okAll(ok)).errors, []);
-  const bad = ans(T, { rows: [{ id: 'N03', budget: 400000 }] }), ck = A.check(T, bad, okAll(bad));
-  assert.match(ck.errors.join(), /900003/);
-  const fit = A.rebalance(T, bad, okAll(bad), c.key), st = okAll(bad); for (const k in fit) st[k] = { s: 'ok', v: fit[k] };
+  const bad = ans(T, { rows: [{ id: 'N03', budget: 400000 }] }), over = { N03: { s: 'ok', v: 400000 } }, ck = A.check(T, bad, over);
+  assert.match(ck.errors.join(), /900003/); assert.ok(ck.soft.has(0));      // 총액 초과는 경고만
+  const fit = A.rebalance(T, bad, over, c.key), st = { ...over }; for (const k in fit) st[k] = { s: 'ok', v: fit[k] };
   assert.deepEqual(A.check(T, bad, st).errors, []);
 });
 test('e영업: 총액이 없는 기획전으로 새 지면을 켤 수 없다', () => {
@@ -511,9 +511,9 @@ test('톡채널검색 첫구매: 이달 쓴 돈과 하루 한도에 넣는다', 
   assert.ok(Math.abs(T.limitOf('카카오').avail - (base.limitOf('카카오').avail - 20000 * 21 / 10 - 20000)) <= 1);
   assert.match(A.prompt(T), /톡채널검색 첫구매 지출은 이번 달 쓴 돈\(420,000원\)/); assert.ok(!/NaN|undefined|Infinity/.test(A.prompt(T)));
 });
-test('브랜드비용은 답이 와도 금액을 바꾸지 않고, 시트에 없는 지출은 요약에 적는다', () => {
+test('브랜드비용도 답의 금액으로 조정하고, 시트에 없는 지출은 요약에 적는다', () => {
   const s = F.sheet(F.ROWS.map(r => (r && r[6] === '1007' ? [r[0], '브랜드비용', ...r.slice(2)] : r))), T = build({}, s), a = ans(T, { rows: [{ id: 'K07', action: '감액', budget: 50000 }] });
-  assert.equal(a.rows.get('K07').budget, row(T, 'K07').cur); assert.equal(a.rows.get('K07').action, '유지'); assert.match(a.warn.join(), /브랜드비용은 조정하지 않아/); assert.equal(row(T, 'K07').ref, row(T, 'K07').cur);
+  assert.equal(a.rows.get('K07').budget, 50000); assert.equal(a.rows.get('K07').action, '감액'); assert.doesNotMatch(A.prompt(T), /설정 유지|조정하지 않는다/);
   assert.match(A.prompt(T), /시트에 행이 없거나 OFF인데 지출이 있는 집행/); assert.match(A.prompt(T), /다른행사\|12\/21\(월\) 30,000원\|시트에 행이 없음/);
 });
 
@@ -545,4 +545,70 @@ test('총예산을 이미 다 쓴 기획전도 모두 끄면 더는 막지 않�
   const T = build({}, F.sheet(F.ROWS.map(r => (r && r[7] === '900003' && r[6] !== '2003' ? ['50,000', ...r.slice(1)] : r && r[7] === '900003' ? ['', ...r.slice(1)] : r)))), c = T.caps.find(x => x.key === 'e영업|900003'); assert.ok(c.rest < 0);
   const v = A.rebalance(T, null, {}, c.key), st = {}; for (const k in v) st[k] = { s: 'ok', v: v[k] }; assert.ok(Object.values(v).every(n => n === 0));
   assert.match(A.check(T, null, {}).errors.join(), /900003/); assert.deepEqual(A.check(T, null, st).errors, []);
+});
+
+// ── 요일별 배분 ─────────────────────────────────────────────────────
+const WEEK = { apply: '2026-12-22', to: '2026-12-27' }, wk = o => { const T = build({ ...WEEK, ...o }); T.W.w = A.WEIGHTS; return T; }, on = (ck, id) => ck.days.get(id).slice(1);
+const pad7 = v => Array(7).fill(v), swap = f => F.sheet(F.ROWS.map(r => (r ? f([...r]) : r)));
+test('요일별 배분: 하루 평균 × 일수를 지키고 1천원 단위 · 최소 금액을 지킨다', () => {
+  const w = m => A.WEIGHTS[m].slice(1);
+  assert.deepEqual(A.splitAvg(150000, w('카카오')), [143000, 156000, 148000, 145000, 137000, 171000]);
+  assert.deepEqual(A.splitAvg(40000, w('네이버')), [39000, 38000, 35000, 36000, 42000, 50000]);
+  assert.deepEqual(A.splitAvg(50000, w('인스타그램')), [38000, 44000, 53000, 55000, 48000, 62000]);
+  assert.deepEqual(A.splitTotal(500500, w('네이버')), [81000, 79000, 73000, 76000, 88000, 103000]);
+  assert.deepEqual(A.splitTotal(500, w('네이버')), [0, 0, 0, 0, 0, 0]); assert.deepEqual(A.splitAvg(30000, w('네이버')), Array(6).fill(30000));
+  assert.equal(A.splitEvent(100000, { a: 1 }, 150000), null); assert.deepEqual(A.splitEvent(350000, { a: 10, b: 30 }, 150000), { a: 50000, b: 150000 });
+  assert.equal(A.expectToday(100000, 200000, 0.25), 175000);
+});
+test('요일 가중치: 다 찬 주만 쓰고 빈 요일이 있으면 기본값', () => {
+  const S = C.dnum('2026-12-23'), l = Array.from({ length: 30 }, (_, i) => ({ n: S - 1 - i, media: '카카오', cost: 100, rev: C.dow(S - 1 - i) === 0 ? 400 : 100 })), z = A.weightsOf(l, S, S - 1, S - 30);
+  assert.deepEqual([C.iso(z.from), C.iso(z.to)], ['2026-11-23', '2026-12-20']); assert.ok(Math.abs(z.w.카카오[6] - 25) < 1e-9 && Math.abs(z.w.카카오[0] - 12.5) < 1e-9); assert.equal(z.w.네이버, A.WEIGHTS.네이버);
+  assert.equal(A.weightsOf(l.filter(r => C.dow(r.n) !== 3), S).w.카카오, A.WEIGHTS.카카오);
+});
+test('Claude 답: 거래액확대만 요일별로 나누고 신규 · 최소 금액 · 실적 없는 행 · days 는 그대로 둔다', () => {
+  const T = wk({}), a = ans(T, { rows: [{ id: 'K03', budget: 150000 }, { id: 'K04', budget: 30000 }, { id: 'K02', budget: 80000 }, { id: 'N01', budget: 100000, days: { '2026-12-24': 40000 } }, { id: 'N02', budget: 0 }] }), ck = A.check(T, a, {});
+  assert.deepEqual(on(ck, 'K03'), [143000, 156000, 148000, 145000, 137000, 171000]); assert.deepEqual(on(ck, 'K04'), Array(6).fill(30000)); assert.deepEqual(on(ck, 'K02'), Array(6).fill(80000));
+  assert.deepEqual(on(ck, 'N01'), [100000, 100000, 40000, 100000, 100000, 100000]); assert.deepEqual(on(ck, 'N02'), Array(6).fill(0)); assert.equal(ck.mean.get('K03'), 150000);
+  assert.deepEqual(on(ck, 'K01'), Array(6).fill(50000));      // 답에 없는 행은 시트 그대로
+  row(T, 'K03').hasData = false; assert.deepEqual(on(A.check(T, a, {}), 'K03'), Array(6).fill(150000));
+  // 날짜 칸을 고치면 나머지는 굳고, 하루 평균을 고치면 다시 나눈다
+  const d = { ...A.freeze(T, ck, 'K03'), '2026-12-25': 90000 }; assert.deepEqual(on(A.check(T, a, { K03: { s: 'ok', d } }), 'K03'), [143000, 156000, 148000, 90000, 137000, 171000]);
+});
+test('총액 고정: 새 지면 몫을 먼저 빼고 남은 돈을 Claude 금액 비율 · 요일별로 나눈다', () => {
+  const T = wk({ X: X() }), text = swap(r => (r[7] === '900003' ? [...r.slice(0, 8), '집행중', pad7('60,000')] : r)), T2 = build(WEEK, text); T2.W.w = A.WEIGHTS;
+  const c = T2.caps.find(x => x.pno === '900003'), a = ans(T2, { rows: [{ id: 'K06', budget: 60000 }, { id: 'K07', budget: 30000 }, { id: 'N03', budget: 0 }], ideas: [{ title: 't', src: 'e영업', pno: '900003', product: '비즈보드', budget: 30000 }] }), ck = A.check(T2, a, { i0: { s: 'ok' } }), s = id => on(ck, id).reduce((x, y) => x + y, 0);
+  assert.equal(c.rest, 790000); assert.ok(s('K06') + s('K07') + 180000 <= 790000 && s('K06') + s('K07') + 180000 > 787000); assert.ok(Math.abs(s('K06') - 2 * s('K07')) <= 3000); assert.ok(on(ck, 'K06')[5] > on(ck, 'K06')[4]); assert.deepEqual(ck.errors, []);
+  assert.equal(row(T, 'K06').dated, true);      // 종료일이 정해진 행은 적힌 금액 그대로
+  assert.deepEqual(on(A.check(T, ans(T, { rows: [{ id: 'K06', budget: 93333 }] }), {}), 'K06'), [93333, 93333, 0, 0, 0, 0]);
+});
+test('한도는 기간 합계로 보고, 넘어도 복사를 막지 않는다', () => {
+  const T = wk({}), p = T.limits.find(x => x.key === '카카오'), a = ans(T, { rows: [{ id: 'K03', budget: Math.floor(p.avail / 1000) * 1000 - 200000 }] }), ck = A.check(T, a, {}), q = A.periodSum(T, ck, p, 14);
+  assert.ok(q.days.some(x => x.v > p.avail)); assert.equal(ck.pools.카카오.over, false); assert.equal(q.limit, p.avail * 6); assert.ok(q.used <= q.limit); assert.equal(q.days.length, 6);
+  assert.equal(Math.round(q.first), Math.round(300000 * 0.4589 + q.days[0].v * 0.5411));
+  const b = A.check(T, a, { K04: { s: 'ok', v: 900000 } }); assert.equal(b.pools.카카오.over, true); assert.match(b.errors[0], /기간 합계/); assert.ok(b.soft.has(0));
+});
+test('원칙 경고: 증액 누락 · OFF 누락 · 증액 폭 · 행 누락', () => {
+  const T = wk({}); row(T, 'K03').judge = 1200; row(T, 'K04').judge = 150; row(T, 'N01').judge = 120; row(T, 'N01').lday = true;
+  const w = A.check(T, ans(T, { rows: [{ id: 'K03', budget: 100000 }, { id: 'K04', budget: 50000 }, { id: 'N02', budget: 120000 }] }), {}).warns.join('\n');
+  assert.match(w, /증액 누락.*K03\(1200%\)/); assert.match(w, /OFF 누락.*K04\(150%\)/); assert.doesNotMatch(w, /OFF 누락.*N01/); assert.match(w, /증액 폭.*N02/); assert.match(w, /행 누락.*K01/);
+  assert.doesNotMatch(A.check(T, null, {}).warns.join(), /누락/);
+});
+test('나눠 붙여넣은 시트를 다시 읽으면 하루 평균으로 보고, 바뀐 설정이나 날짜별 금액으로 오해하지 않는다', () => {
+  const r0 = F.raw(); r0.f.d.forEach((d, i) => { const k = A.WEIGHTS.카카오[(C.dow(C.dnum(r0.dates[d])) + 6) % 7]; r0.f.cost[i] *= k / 14; r0.f.trev[i] *= k * k / 196; });
+  const x = () => A.indexRaw(C.prepare(r0)), T = build({ ...WEEK, X: x() }), ck = A.check(T, ans(T, { rows: [{ id: 'K03', budget: 150000 }] }), {}), t = A.sheetTable(T, ck).map(r => r.join('\t')).join('\n');
+  assert.ok(new Set(on(ck, 'K03')).size > 3); const T2 = build({ ...WEEK, X: x() }, t), r = row(T2, 'K03');
+  assert.deepEqual([r.shaped, r.dated, r.cur], [true, false, 150000]); assert.deepEqual(on(A.check(T2, ans(T2, { rows: [{ id: 'K03', budget: 150000 }] }), {}), 'K03'), on(ck, 'K03')); assert.equal(build({ ...WEEK, apply: '2026-12-24', X: x() }, t).scope.find(q => q.id === 'K03').chg.n, C.dnum('2026-12-22'));      // 실제로 바꾼 22일만 변경, 요일 배분으로 달라진 날은 아니다
+});
+test('날마다 금액을 적는 시트에서 빈 칸은 집행하지 않는 날', () => {
+  const T = build({ apply: '2026-12-23', to: '2026-12-27' }, swap(r => (r[7] === '900009' ? r : r[0] ? r : [...r.slice(0, 9), pad7('50,000')]))), k = row(T, 'K05'); assert.deepEqual(k.plan, [0, 0, 0, 50000, 0, 0, 0]);
+  assert.match(T.alerts.find(a => a.title === '시트에 금액이 빈 날').list.join(), /K05 .*12\/25\(금\), 12\/26\(토\), 12\/27\(일\)/); assert.deepEqual(row(build(), 'K05').plan.slice(3), [50000, 50000, 50000, 50000]);
+});
+test('톡채널검색 첫구매는 매체 · 채널이 SNS로 적혀 있어도 한 번만 센다', () => {
+  const r0 = F.raw(), n = r0.f.d.length, add = (k, v) => { r0.dims[k].push(v); return r0.dims[k].length - 1; }, md = add('md', '톡채널'), pr = add('pr', '톡채널검색'), afn = add('afn', '톡채널검색_첫구매');
+  for (const k of Object.keys(r0.f)) r0.f[k].push(r0.f[k][0]); Object.assign(r0.f, {}); r0.f.md[n] = md; r0.f.pr[n] = pr; r0.f.afn[n] = afn; r0.f.ch[n] = 1; r0.f.cost[n] = 70000; r0.f.d[n] = r0.dates.length - 1; r0.n++;
+  const x = A.indexRaw(C.prepare(r0)); assert.equal(x.chs.length, 1); assert.ok(![...x.sns.values()].flat().includes(n)); assert.ok(![...x.other.values()].flat().includes(n));
+});
+test('양식: 하루 평균 · 기간 합계 문구와 새 원칙', () => {
+  const p = A.prompt(wk({})); for (const q of [/\*\*하루 평균 금액\*\*이다\. 요일별 배분은 프로그램이 계산한다/, /budget 합계는 하루 평균/, /현재 설정의 2배까지로/, /판정ROAS 200% 미만이면 매출이 있어도 OFF/, /요일 효율 때문에 나누지는 않는다/, /ideas의 src에는 원래 비용출처/, /## 날짜별 금액이나 종료일이 정해진 행/]) assert.match(p, q);
+  for (const q of [/매일 쓸 하루 금액/, /매출이 있는 행은 우선 감액/, /날짜마다 금액이 다를 때만/, /브랜드비용은 설정을 유지/]) assert.doesNotMatch(p, q);
 });
