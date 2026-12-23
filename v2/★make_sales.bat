@@ -1,5 +1,5 @@
 @echo off
-rem DA dashboard v2 - sales list (order detail xlsx / csv). Drag the daily sales files onto this .bat.
+rem DA dashboard v2 - sales list (order detail xlsx / csv). Drag the daily files, or folders of monthly files, onto this .bat.
 setlocal
 set "HERE=%~dp0"
 rem If this .bat was moved out of the v2 folder, look for v2 in the folders next to it
@@ -16,8 +16,10 @@ set PYTHONIOENCODING=utf-8
 set PY=python
 where python >nul 2>nul || set PY=py
 %PY% -c "import pandas, pyxlsb, openpyxl" >nul 2>nul || %PY% -m pip install -r "%HERE%requirements.txt"
+rem Faster excel reader (about 10x). Works without it, only slower.
+%PY% -c "import python_calamine" >nul 2>nul || %PY% -m pip install python-calamine
 if "%~1"=="" (
-  echo Drag the sales list file [.xlsx / .csv] onto this .bat icon.
+  echo Drag sales list files [.xlsx / .csv] or a folder of them onto this .bat icon.
   pause
   exit /b 0
 )
