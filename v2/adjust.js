@@ -680,11 +680,13 @@
     const so = F.now.hasCost ? (w ? w.cost : 0) : base * (F.now.spend[r.media] ? F.now.spend[r.media].rate : F.now.hour / 24), cost = Math.max(so, base);
     return { cost, trev: (w ? w.trev : 0) + (cost - so) * r.rev, so };
   }
-  // 행마다 오늘 마감 예상 {cost, trev, roas, live: 당일 실적이 들어갔는지}. 오늘 쓸 돈이 없는 행은 null
-  function todayOf(T, r, val) {
-    const v = val ? val(r) : r.cur, keep = T.D < T.apply || v == null || v === r.cur || r.state === 'wait' || r.state === 'done';      // 바꾸지 않은 행은 시트 세팅
-    const set = keep ? (r.state === 'off' ? 0 : planOn(T.sheet, r, T.D)) : r.fixed && r.endN != null && T.D > r.endN ? 0 : v, x = dayEnd(T.F, r, set);
-    return x.cost > 0 ? { cost: x.cost, trev: x.trev, roas: x.trev / x.cost * 100, live: !!(T.now && r.now) } : null;
+  // 행마다 오늘 예상 ROAS = 지금까지의 총결제거래액 ÷ 지금까지 쓴 돈. 쓴 돈은 오늘 돌고 있는 세팅 금액 × 조회 시각 ÷ 24 (승인한 새 금액은 섞지 않는다)
+  // 당일 표에 광고비 열이 있으면 그 값, 매체별 광고비를 직접 넣었으면 세팅 비율로 나눈 값. 당일 실적이 없으면 null
+  function todayOf(T, r) {
+    if (!T.now) return null;
+    const set = r.offAny ? 0 : planOn(T.sheet, r, T.D), sp = T.now.spend[r.media];
+    const cost = T.now.hasCost ? (r.now ? r.now.cost : 0) : sp ? set * (T.F.burnF[r.media] || 1) * sp.rate : set * T.now.hour / 24, trev = r.now ? r.now.trev : 0;
+    return cost > 0 ? { cost, trev, roas: trev / cost * 100, live: !!r.now, how: T.now.hasCost ? 'real' : sp ? 'spend' : 'hour', set } : null;
   }
   // 오늘 · 이번 주 · 이달 예상 실적 (거래액확대 + 신규고객확대). val(r) = 적용일부터의 하루 금액
   function forecast(T, val, add = []) {

@@ -320,14 +320,15 @@ test('로우에 시트와 똑같은 하위캠페인명이 있으면 구분이 �
   }
 });
 
-test('행마다 오늘 예상 ROAS: 합치면 예상 실적의 오늘 마감과 같다', () => {
-  const text = '매체명\t상품명\t비용출처\t기획전 번호\tAF코드이름\t순결제거래액\n카카오\t모먼트\t거래액확대\t900001\t가을여성(ADID)\t400,000';
-  for (const today of [null, { date: '2026-12-22', hour: 12, text }]) {
-    const T = build(today ? { today } : {}), rs = T.scope.filter(r => r.media === '카카오' && A.POOL.includes(r.src)), l = rs.map(r => A.todayOf(T, r, q => q.cur)).filter(Boolean), f = A.forecast(T, r => r.cur).find(x => x.name === '카카오').today;
-    assert.ok(Math.abs(l.reduce((a, x) => a + x.cost, 0) - f.cost) < 1); assert.ok(Math.abs(l.reduce((a, x) => a + x.trev, 0) - f.trev) < 1);
-    const k1 = rs.find(r => r.id === 'K01'), x = A.todayOf(T, k1, q => q.cur); assert.equal(x.live, !!today); if (today) assert.ok(x.trev > 400000 && x.roas > k1.k7.roas); else assert.ok(Math.abs(x.roas - k1.rev * 100) < 0.01);
-    assert.equal(A.todayOf(T, k1, () => 0) === null, !today || !T.now.hasCost);
-  }
+test('행마다 오늘 예상 ROAS = 당일 거래액 ÷ (오늘 세팅 × 조회 시각 ÷ 24)', () => {
+  const text = '매체명\t상품명\t비용출처\t기획전 번호\tAF코드이름\t총결제거래액\n카카오\t모먼트\t거래액확대\t900001\t가을여성(ADID)\t200,000', g = (T, id) => A.todayOf(T, T.scope.find(r => r.id === id));
+  assert.equal(g(build(), 'K01'), null);                                             // 당일 실적이 없으면 비운다
+  const d = { date: '2026-12-22', hour: 12, text }, T = build({ today: d }), x = g(T, 'K01');
+  assert.deepEqual([x.cost, x.trev, x.roas, x.live, x.how], [25000, 200000, 800, true, 'hour']); assert.deepEqual([g(T, 'K03').cost, g(T, 'K03').roas, g(T, 'K03').live], [50000, 0, false]);
+  assert.equal(g(T, 'N03'), null); assert.equal(g(T, 'K05'), null);                  // 꺼진 그룹 · 아직 시작하지 않은 그룹
+  assert.equal(g(build({ today: { ...d, hour: 6 } }), 'K01').roas, 1600);
+  const S = build({ today: { ...d, spend: { 카카오: 180000 } } }), k = S.scope.filter(r => r.media === '카카오').map(r => A.todayOf(S, r)).filter(Boolean); assert.ok(Math.abs(k.reduce((a, o) => a + o.cost, 0) - 180000) < 1); assert.equal(k[0].how, 'spend');
+  const R = build({ today: { ...d, text: text.replace('총결제거래액', '총결제거래액\t광고비') + '\t40,000' } }); assert.deepEqual([g(R, 'K01').cost, g(R, 'K01').roas, g(R, 'K01').how], [40000, 500, 'real']);
 });
 
 test('대행사 코멘트를 줄마다 행에 붙인다', () => {
