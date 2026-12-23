@@ -347,12 +347,12 @@
     if (l.yearly || w.yearly) { const o = out.yearly = { ...(l.yearly || {}) }; for (const [y, v] of Object.entries(w.yearly || {})) if (!o[y] || (v.ts || 0) >= (o[y].ts || 0)) o[y] = v; }   // 고정한 연간 목표 — 월 목표 파일을 새로 넣어도 남는다
     return out;
   }
-  // ── 연간 KPI 달성률 — 연간 목표 = 고정한 값(T.yearly[해] = {rev, roas}), 없으면 월 목표 12개월 합. 실적은 필터를 뺀 DA 전체(series), 전년 = 364일 전 같은 요일 ──
+  // ── 연간 KPI 달성률 — 연간 목표 = 고정한 값(T.yearly[해] = {rev, spend, roas}), 없으면 월 목표 12개월 합. 실적은 필터를 뺀 DA 전체(series), 전년 = 364일 전 같은 요일 ──
   // 예상 = 지금까지 실적 + 남은 날의 전년 같은 요일 실적 × 전년비(이달 7일 이상이면 이달, 아니면 최근 28일). 전년 자료가 없으면 최근 28일 하루 평균 × 남은 날
   function goalYear(ds, series, T, bucket, y) {
     const mon = ((T || {}).monthly || {})[bucket] || {}, keys = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
     const has = keys.filter(k => mon[k] && (mon[k].spend > 0 || mon[k].rev > 0)), last = ds.dn[ds.dn.length - 1], y0 = dnum(`${y}-01-01`), y1 = dnum(`${y}-12-31`);
-    const fx = ((T || {}).yearly || {})[y] || {}, fixed = fx.rev > 0 || fx.roas > 0 ? fx : null;
+    const fx = ((T || {}).yearly || {})[y] || {}, fixed = fx.rev > 0 || fx.spend > 0 || fx.roas > 0 ? fx : null;
     if ((!has.length && !fixed) || last < y0) return null;
     const asof = Math.min(last, y1), live = last < y1, lastDate = iso(last);
     const sum = (a, b, off = 0) => {                              // a~b 를 off 일 당긴 날짜의 합. 전년은 날짜가 하나라도 없으면 null
@@ -379,8 +379,9 @@
     const plan = add(...months.map(m => m.full)), pd = add(...months.filter(m => m.state !== '예정').map(m => m.t)), t = plan ? { ...plan } : { cost: 0, nrev: 0 };
     let td = pd || { cost: 0, nrev: 0 };
     if (fixed) {                                                  // 오늘까지 목표 = 고정한 연간 목표 × 월 목표에서 오늘까지가 차지하는 비중(월 목표가 없으면 날짜 비중)
-      const f = plan && plan.nrev > 0 ? pd.nrev / plan.nrev : (asof - y0 + 1) / (y1 - y0 + 1);
-      if (fx.rev > 0) { t.nrev = fx.rev; td = { ...td, nrev: fx.rev * f }; }
+      const f = k => (pd && plan && plan[k] > 0 ? pd[k] / plan[k] : (asof - y0 + 1) / (y1 - y0 + 1));
+      if (fx.rev > 0) { t.nrev = fx.rev; td = { ...td, nrev: fx.rev * f('nrev') }; }
+      if (fx.spend > 0) { t.cost = fx.spend; td = { ...td, cost: fx.spend * f('cost') }; }
       if (fx.roas > 0) { t.roas = fx.roas; td = { ...td, roas: fx.roas }; }
     }
     const cur = months[am - 1], ws = asof - (dow(asof) + 6) % 7, wk = ((T.weekly || {})[iso(ws)]) || null;

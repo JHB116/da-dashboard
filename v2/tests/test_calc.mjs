@@ -158,5 +158,7 @@ test('연간 KPI: 고정한 연간 목표가 월 목표 합보다 앞서고, 월
   const G = C.goalYear(r, { cost, nrev }, T, 'TOTAL', 2026), Y = G.year;
   assert.deepEqual([Y.t.nrev, Y.t.cost, Y.t.roas, Y.td.nrev, G.plan.nrev], [120000, 36000, 500, 30000, 240000]);   // 상반기 비중 25%
   assert.ok(Math.abs(G.need.nrev - (120000 - 181 * 400) / 184) < 1e-9);
+  const G2 = C.goalYear(r, { cost, nrev }, { ...T, yearly: { 2026: { rev: 120000, spend: 24000 } } }, 'TOTAL', 2026).year;
+  assert.deepEqual([G2.t.cost, G2.td.cost, G2.t.nrev, G2.td.nrev, G2.t.roas], [24000, 12000, 120000, 30000, undefined]);           // 광고비는 광고비 비중(50%)으로
   assert.equal(C.goalYear(r, { cost, nrev }, { yearly: T.yearly }, 'TOTAL', 2026).year.t.nrev, 120000);                          // 월 목표가 없어도
 });
