@@ -1026,7 +1026,7 @@
       if (p.avail == null && T.scope.some(r => r.media === m && !r.fixed)) res.warns.push(`${m}: 예산이 없어 합계를 확인하지 못했습니다`);
     }
     for (const c of T.caps) {
-      const v = { c, plan: A.cap(c), done: B.cap(c) }; v.over = c.total > 0 && v.done > c.rest + T.P.unit; v.planOver = c.total > 0 && v.plan > c.rest + T.P.unit; res.caps.push(v);
+      const v = { c, plan: A.cap(c), done: B.cap(c) }; const left = Math.max(0, c.rest); v.over = c.total > 0 && v.done > left + T.P.unit; v.planOver = c.total > 0 && v.plan > left + T.P.unit; res.caps.push(v);
       if (v.over) res.errFit[res.errors.length] = c.key, res.errors.push(`${c.src} 기획전 ${c.pno} ${c.name}: 남은 총예산보다 ${won(v.done - Math.max(0, c.rest))}원 많습니다`);
     }
     for (const r of T.scope) { const now = res.plan.get(r.id), v = res.days.get(r.id).find((x, i) => T.sheet.days[i] >= T.apply && x > 0 && x < T.P.min && x !== now[i]); if (v != null) (r.fixed ? res.warns : res.errors).push(`${r.id} ${label(r)}: ${won(v)}원은 최소 일예산 ${won(T.P.min)}원보다 적습니다`); }

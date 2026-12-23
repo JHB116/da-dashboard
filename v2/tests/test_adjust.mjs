@@ -541,3 +541,9 @@ test('예산시트 양식 표와 하루치 열: 적용 기간의 세팅 칸만 �
   T.sheet.days.slice(2).forEach((n, j) => assert.deepEqual(A.dayColumn(T, ck, n).split('\n'), all.map(l => l[j])));
   assert.equal(A.dayColumn(T, ck, C.dnum('2026-12-26')).split('\n')[2], '90,000'); assert.equal(A.dayColumn(T, ck, C.dnum('2026-12-24')).split('\n')[3], 'OFF'); assert.ok(!t.flat().includes('담당자A'));
 });
+
+test('총예산을 이미 다 쓴 기획전도 모두 끄면 더는 막지 않는다', () => {
+  const T = build({}, F.sheet(F.ROWS.map(r => (r && r[7] === '900003' && r[6] !== '2003' ? ['50,000', ...r.slice(1)] : r && r[7] === '900003' ? ['', ...r.slice(1)] : r)))), c = T.caps.find(x => x.key === 'e영업|900003'); assert.ok(c.rest < 0);
+  const v = A.rebalance(T, null, {}, c.key), st = {}; for (const k in v) st[k] = { s: 'ok', v: v[k] }; assert.ok(Object.values(v).every(n => n === 0));
+  assert.match(A.check(T, null, {}).errors.join(), /900003/); assert.deepEqual(A.check(T, null, st).errors, []);
+});
