@@ -841,9 +841,9 @@
     const hs = history(T);
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 총결제ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
     L.push('', '## 답 형식', '먼저 오늘 판단을 5줄 안으로 설명하고, 이어서 아래 모양의 JSON 코드블록 하나를 붙여 주세요. 화면이 이 JSON을 읽습니다.',
-      '- rows: 바꾸는 그룹만. budget은 하루 예산, 끄면 0.', '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
+      `- rows: 그룹별 현황의 모든 그룹(${run.length}개). 바꾸지 않는 그룹도 넣고 budget에 현재 금액을 그대로 적는다. action은 증액 · 감액 · 유지 · OFF 중 하나. 유지는 reason을 한 문장으로 짧게 쓰고 evidence는 비워도 된다. budget은 하루 예산, 끄면 0. 이미 꺼진 그룹을 그대로 두면 유지에 0, 다시 켜면 증액.`, '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
       `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. lines는 그 의견이 적힌 줄 번호(위 표의 C번호), ids는 그 의견이 가리키는 행의 id 전부(특정 행이 아니면 빈 배열). 형식: "agency":[{"lines":["C1"],"ids":["K01"],"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
-      '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"K01","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"K01","metric":"총결제ROAS7일","value":512}]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
+      '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"K01","action":"증액","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"K01","metric":"총결제ROAS7일","value":512}]},', '         {"id":"K02","action":"유지","budget":50000,"reason":"한 문장","evidence":[]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
     return L.join('\n');
   }
 
@@ -862,7 +862,7 @@
   function parseAnswer(T, text) {
     const o = jsonIn(text);
     if (!o) throw new Error('답에서 JSON을 찾지 못했습니다. Claude의 답 전체를 복사했는지, 중간에 끊기지 않았는지 확인해 주세요');
-    const by = new Map(T.scope.map(r => [r.id, r])), warn = [], rows = new Map(), ideas = [];
+    const by = new Map(T.scope.map(r => [r.id, r])), warn = [], rows = new Map(), ideas = []; let acts = 0;
     const evid = list => (Array.isArray(list) ? list : []).map(e => {
       const r = by.get(String(e.id || '').trim().toUpperCase()), k = sq(e.metric), num = typeof e.value === 'number' ? e.value : parseFloat(String(e.value).replace(/[,%원\s]/g, ''));
       const real = r && EV[k] ? evNum(k, r) : null;
@@ -875,8 +875,14 @@
       if (b == null || b < 0) { warn.push(`${id}: 금액을 읽지 못해 뺐습니다`); continue; }
       if (rows.has(id)) warn.push(`${id}: 두 번 나와 뒤의 것을 썼습니다`);
       if (r.state === 'wait' || r.state === 'done') { warn.push(`${id}: ${r.state === 'wait' ? '집행 예정' : '이번 주 집행이 끝난'} 행이라 뺐습니다`); continue; }
-      rows.set(id, { id, budget: Math.round(b), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(Array.isArray(x.evidence) ? x.evidence.map(e => ({ id, ...e })) : []) });
+      // 유지라고 했으면 끝수 차이는 현재 금액으로 맞추고, 말과 금액이 다르면 금액을 쓰되 알린다
+      const act = (/증액|감액|유지|OFF/i.exec(text1(x.action)) || [''])[0].toUpperCase(), n = act === '유지' && Math.abs(b - r.cur) < T.P.unit ? r.cur : Math.round(b), real = n === r.cur ? '유지' : n === 0 ? 'OFF' : n > r.cur ? '증액' : '감액';
+      if (act && act !== real && !(act === 'OFF' && n === 0)) warn.push(`${id}: 답에는 '${act}'인데 금액은 ${won(r.cur)} → ${won(n)}원(${real})입니다. 금액대로 읽었습니다`);
+      acts += act ? 1 : 0;
+      rows.set(id, { id, action: real, budget: n, reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(Array.isArray(x.evidence) ? x.evidence.map(e => ({ id, ...e })) : []) });
     }
+    const lost = acts ? T.scope.filter(r => (r.state === 'run' || r.state === 'off') && !rows.has(r.id)) : [];      // action 이 없는 답은 바꾸는 그룹만 적던 예전 형식
+    if (lost.length) warn.push(`답에 빠진 그룹 ${lost.length}개: ${lost.map(r => r.id).join(', ')}. 지금 금액을 그대로 둡니다`);
     (o.ideas || []).forEach((x, i) => {
       const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });

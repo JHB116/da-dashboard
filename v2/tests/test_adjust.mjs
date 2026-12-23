@@ -426,3 +426,14 @@ test('시트에 없는 집행: 매체 · 캠페인 · 하위캠페인 · AF코�
   for (const e of T.linked.extra) assert.equal(e.list.reduce((a, o) => a + o.cost, 0), e.cost);
   assert.equal(build().linked.extra.find(e => e.pno === '900088').list[0].af, '');      // AF코드가 없는 백업
 });
+
+test('Claude 답: 모든 그룹을 받고 유지 · 어긋난 금액 · 빠진 그룹을 가려낸다', () => {
+  const T = build(), p = A.prompt(T); assert.match(p, /그룹별 현황의 모든 그룹\(11개\)/); assert.match(p, /"action":"유지"/); assert.ok(!/바꾸는 그룹만/.test(p));
+  const g = T.scope.filter(r => r.state === 'run' || r.state === 'off'), all = g.map(r => ({ id: r.id, action: '유지', budget: r.cur, reason: '유지' }));
+  const a = ans(T, { rows: all.map(x => (x.id === 'K03' ? { ...x, action: '증액', budget: 130000 } : x.id === 'K06' ? { ...x, budget: 93000 } : x.id === 'K04' ? { ...x, action: 'OFF', budget: 0 } : x)) });
+  assert.deepEqual(a.warn, []); assert.equal(a.rows.size, g.length); assert.equal(a.rows.get('K06').budget, 93333); assert.equal(a.rows.get('N03').action, '유지');
+  assert.deepEqual([...a.rows.values()].filter(x => x.action !== '유지').map(x => [x.id, x.action]), [['K03', '증액'], ['K04', 'OFF']]);
+  assert.deepEqual(A.check(T, ans(T, { rows: all }), okAll(ans(T, { rows: all }))).val, A.check(T, null, {}).val);
+  const b = ans(T, { rows: [{ id: 'K03', action: '유지', budget: 150000 }] }); assert.match(b.warn[0], /K03: 답에는 '유지'/); assert.match(b.warn[1], /빠진 그룹 10개/); assert.equal(b.rows.get('K03').budget, 150000);
+  assert.deepEqual(ans(T, { rows: [{ id: 'K03', budget: 150000 }] }).warn, []);      // 예전 형식
+});
