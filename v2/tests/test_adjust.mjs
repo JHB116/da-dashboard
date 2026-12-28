@@ -73,7 +73,7 @@ test('e영업: 총액이 없는 기획전으로 새 지면을 켤 수 없다', (
 });
 test('매체 예산 · 최소 일예산을 넘거나 모자라면 막고, 맞추기로 해결된다', () => {
   const T = build(), a = ans(T, { rows: [{ id: 'K03', budget: 400000 }], ideas: [{ title: '홈피드', src: '거래액확대', pno: '900001', product: '홈피드', budget: 50000 }] });
-  const c0 = A.check(T, a, {}); assert.equal(c0.val.get('K03'), 400000); assert.equal(c0.pools.네이버.done, 150000);      // 행 제안은 바로 적용 금액이 되고, 새로 해볼 것은 승인해야 들어간다
+  const c0 = A.check(T, a, {}); assert.equal(c0.val.get('K03'), 400000); assert.equal(c0.pools.네이버.done, 150000);      // 행 제안은 바로 조정 금액이 되고, 새로 해볼 것은 승인해야 들어간다
   let ck = A.check(T, a, okAll(a)); assert.match(ck.errors.join(), /카카오/); assert.equal(ck.pools.네이버.done, 200000);
   const st = okAll(a); for (const m of A.MEDIA) { const f = A.rebalance(T, a, st, m); for (const k in f) st[k] = { s: 'ok', v: f[k] }; }
   ck = A.check(T, a, st); assert.deepEqual(ck.errors, []); assert.ok(Math.abs(ck.pools.카카오.done - T.pools.카카오.avail) <= 1000);
@@ -458,7 +458,7 @@ test('Claude 답: 모든 그룹을 받고 유지 · 어긋난 금액 · 빠진 �
   { const w = ans(T, { rows: [{ id: 'K03', budget: 150000 }] }).warn; assert.equal(w.length, 1); assert.match(w[0], /빠진 그룹 10개.*예전 형식/); }      // 바꾸는 그룹만 적은 답도 빈 행의 이유를 알린다
 });
 
-test('날짜별 적용 금액: 그날만 다르게 정하면 시트 열 · 합계 · 총예산에 그대로 들어간다', () => {
+test('날짜별 조정 금액: 그날만 다르게 정하면 시트 열 · 합계 · 총예산에 그대로 들어간다', () => {
   const o = { ...MONTH, to: '2026-12-27' }, T = build(o), one = (t, id, i) => A.sheetColumn(T, t, false).split('\n')[i].split('\t');
   const ck = A.check(T, null, { K03: { s: 'ok', d: { '2026-12-26': 40000 } } }); assert.deepEqual(one(ck, 'K03', 2), ['100,000', '100,000', '100,000', '100,000', '40,000', '100,000']);
   assert.equal(ck.val.get('K03'), 90000); assert.deepEqual([...ck.chg], ['K03']);

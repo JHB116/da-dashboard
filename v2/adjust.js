@@ -625,7 +625,7 @@
       const held = sum(seen, c => { const mine = c.rows.filter(r => r.media === m), T = sum(mine, r => r.total); return T ? Math.max(0, c.rest) * T / (c.base || 1) : 0; });
       const wq = rs.filter(r => !r.fixed && r.state === 'wait'), waitTo = z => sum(wq, r => sum(r.plan.filter((_, i) => sheet.days[i] >= apply && sheet.days[i] <= z), v => v)), wait = waitTo(end);
       const inM = c => Math.min(1, (mEnd - apply + 1) / c.left), heldM = mEnd >= end ? held : sum(seen, c => { const t = sum(c.rows.filter(r => r.media === m), r => r.total); return t ? Math.max(0, c.rest) * inM(c) * t / (c.base || 1) : 0; });      // 다음 달에 쓸 몫은 이 달 목표에서 빼지 않는다
-      pools[m] = { media: m, budget: b, from: b == null ? '' : 'week', spent, held, wait, holdM: heldM + waitTo(mEnd), avail: b == null ? null : Math.max(0, Math.floor((b - spent - held - wait) / remain - cs.day)), cur: sum(rs.filter(r => !r.fixed && r.state === 'run'), r => r.cur) };
+      pools[m] = { media: m, budget: b, from: b == null ? '' : 'week', spent, held, wait, holdM: heldM + waitTo(mEnd), waitM: waitTo(mEnd), avail: b == null ? null : Math.max(0, Math.floor((b - spent - held - wait) / remain - cs.day)), cur: sum(rs.filter(r => !r.fixed && r.state === 'run'), r => r.cur) };
     }
     const months = {}; for (const g of GROUPS) months[g.key] = monthPlan(g, { X, apply, lastN, gap, scope, used, pools, y, caps: [...caps.values()], toTotal, chs }, opt);
     // 한도 = 합계를 맞출 단위. 월 목표는 포탈과 SNS 를 합친 금액 하나로 보고 매체 사이는 자유롭게 옮긴다. 주 예산을 직접 받은 매체만 따로
@@ -681,7 +681,7 @@
     if (withE) for (const s of ['e영업', '브랜드비용']) out.spent += sel(s).cost + sum(gap.filter(n => n >= start), n => mine(s, n));
     if (!out.target) return out;
     const hold = sum(g.media, k => pools[k].holdM) + (withE ? sum(caps.filter(c => !POOL.includes(c.src) && c.rows.some(r => g.media.includes(r.media))), c => Math.max(0, c.rest)) : 0);
-    out.hold = hold; out.burn = out.spent / out.target * 100; out.pace = out.passed / dim * 100;
+    out.hold = hold; out.wait = sum(g.media, k => pools[k].waitM); out.burn = out.spent / out.target * 100; out.pace = out.passed / dim * 100;
     out.gap = out.target * out.passed / dim - out.spent;                 // + 부족(덜 씀) · − 초과(더 씀)
     out.rest = out.target - out.spent - hold; out.day = Math.max(0, out.rest / remain); out.even = out.target / dim;
     return out;
@@ -1173,7 +1173,7 @@
   function check(T, ans, st = {}) {
     const fromAns = capSplit(T, ans, st), byWeek = new Set(), over = (l, d) => (d ? l.map((x, i) => { const v = T.sheet.days[i] >= T.apply ? d[C.iso(T.sheet.days[i])] : null; return v != null ? v : x; }) : l);
     const said = (r, a) => (a.days ? daysOf(T, r, a.budget, a.days) : fromAns.get(r.id) || spread(T, r, a.budget));
-    // 적용 금액 = 고친 금액 → Claude 제안 → 지금 금액. all = 고치기 전 Claude 제안 그대로
+    // 조정 금액 = 고친 금액 → Claude 제안 → 지금 금액. all = 고치기 전 Claude 제안 그대로
     const eff = (r, all) => { const a = ans && ans.rows.get(r.id), s = all ? {} : st[r.id] || {}; if (s.s === 'hold') return daysOf(T, r, r.cur); return over(s.v != null ? spread(T, r, s.v) : a ? said(r, a) : daysOf(T, r, r.cur), s.d); };
     const base = (r, all) => { const a = ans && ans.rows.get(r.id), s = all ? {} : st[r.id] || {}; if (s.s === 'hold') return r.cur; if ((s.d && Object.keys(s.d).length) || (s.v == null && a && (a.days || fromAns.has(r.id)))) return null; return s.v != null ? s.v : a ? a.budget : r.cur; };
     const memo = [new Map(), new Map()], val = (r, all) => { const m = memo[all ? 1 : 0]; if (!m.has(r.id)) { const v = base(r, all); m.set(r.id, v != null ? v : dayMean(T, r, eff(r, all))); } return m.get(r.id); };
@@ -1193,7 +1193,7 @@
       const m = p.key, name = p.groups ? `${p.groups.join(' + ')} 합계` : m, v = { avail: p.avail, cur: p.cur, plan: sum(p.media, A.pool), done: sum(p.media, B.pool) };
       const tol = T.P.unit / T.span; v.over = p.avail != null && v.done > p.avail + tol; v.keep = v.over && v.done <= p.cur + 0.5; v.planOver = p.avail != null && v.plan > p.avail + tol; res.pools[m] = v;
       if (v.keep) res.warns.push(`${name}: 월 목표로 계산한 금액보다 하루 ${won(v.done - p.avail)}원 많습니다. 지금 세팅보다 늘린 것은 아니라 복사는 막지 않습니다`);
-      else if (v.over) res.soft.add(res.errors.length), res.errFit[res.errors.length] = m, res.errors.push(T.span > 1 ? `${name}: 기간 합계 ${won(v.done * T.span)}원이 한도 ${won(p.avail * T.span)}원(하루 ${won(p.avail)}원 × ${T.span}일)보다 ${won((v.done - p.avail) * T.span)}원 많습니다` : `${name}: 적용 금액 합계가 쓸 수 있는 금액보다 하루 ${won(v.done - p.avail)}원 많습니다`);
+      else if (v.over) res.soft.add(res.errors.length), res.errFit[res.errors.length] = m, res.errors.push(T.span > 1 ? `${name}: 기간 합계 ${won(v.done * T.span)}원이 한도 ${won(p.avail * T.span)}원(하루 ${won(p.avail)}원 × ${T.span}일)보다 ${won((v.done - p.avail) * T.span)}원 많습니다` : `${name}: 조정 금액 합계가 쓸 수 있는 금액보다 하루 ${won(v.done - p.avail)}원 많습니다`);
       else if (T.mode !== 'eff' && p.avail != null && v.done < p.avail - T.P.unit) res.warns.push(`${name}: 하루 ${won(p.avail - v.done)}원이 남습니다`);
       if (p.avail == null && T.scope.some(r => r.media === m && !r.fixed)) res.warns.push(`${m}: 예산이 없어 합계를 확인하지 못했습니다`);
     }
@@ -1219,7 +1219,7 @@
     }
     const adds = all => money1.filter(k => k.s === 'ok' || (all && k.s !== 'hold')).map(k => ({ media: k.x.media, product: k.x.product, src: k.x.src, v: k.v }));
     res.goal = { now: project(T, r => r.cur), plan: project(T, r => val(r, true), adds(true)), done: project(T, r => val(r, false), adds(false)) };
-    if (T.mode === 'eff') for (const x of res.goal.done) if (x.ok === false) res.warns.push(`${x.grp} ${x.src}: 적용 금액대로면 월말 예상 ${x.k === 'roas' ? `ROAS ${pc(x.proj)}로 목표 ${pc(x.goal)}` : `가입CPA ${won(x.proj)}원으로 목표 ${won(x.goal)}원`}에 못 미칩니다`);
+    if (T.mode === 'eff') for (const x of res.goal.done) if (x.ok === false) res.warns.push(`${x.grp} ${x.src}: 조정 금액대로면 월말 예상 ${x.k === 'roas' ? `ROAS ${pc(x.proj)}로 목표 ${pc(x.goal)}` : `가입CPA ${won(x.proj)}원으로 목표 ${won(x.goal)}원`}에 못 미칩니다`);
     res.adds = adds(false); res.ideas = ideas; return res;
   }
   // 제안 전체(보류 제외)를 한도에 맞게 줄이거나 늘린다 → 바꿀 상태만 돌려준다
@@ -1251,7 +1251,7 @@
   }
   // 하루치 열 하나
   const dayColumn = (T, ck, n) => sheetCells(T, ck, [T.sheet.days.indexOf(n)]).map(l => l[0]).join('\n');
-  // 예산시트와 같은 표(제목 줄부터, 행 · 열 순서 그대로)에서 적용 기간의 세팅 칸만 적용 금액으로 바꾼 것
+  // 예산시트와 같은 표(제목 줄부터, 행 · 열 순서 그대로)에서 적용 기간의 세팅 칸만 조정 금액으로 바꾼 것
   function sheetTable(T, ck) {
     const i0 = T.sheet.days.indexOf(T.apply), cols = Array.from({ length: T.span }, (_, j) => i0 + j), v = sheetCells(T, ck, cols), row = r => Array.from({ length: T.sheet.lastCol + 1 }, (_, i) => r[i] || '');
     return [row(T.sheet.head), ...T.sheet.body.map((r, l) => { const o = row(r); cols.forEach((c, j) => { o[T.sheet.setCols[c]] = v[l][j]; }); return o; })];
