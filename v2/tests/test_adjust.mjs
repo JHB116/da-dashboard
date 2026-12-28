@@ -683,3 +683,10 @@ test('당일 실적: 로우에 없는 새 AF코드는 이름으로 시트 행이
   const a = T.alerts.find(x => x.title === '당일 실적 중 읽지 못한 행'); assert.match(a.text, /^1행\(거래액 3,000원\)/); assert.match(a.list.join(), /NEW3 · M카카오비즈보드_모르는행사\(ADID\)_1/);
   assert.ok(!go([['AF14', '브랜딩', 1, '2,000', 0]], sh).alerts.some(x => /읽지 못한/.test(x.title)));      // 조정 대상이 아닌 매체만 남으면 알리지 않는다
 });
+test('당일 실적: 로우에 없는 코드는 AF코드 시트의 값을 이름보다 먼저 쓴다', () => {
+  const s = F.raw(), codes = F.RAW.map((_, i) => 'AF' + i); s.dims.af = codes; s.f.af = s.f.d.map((_, i) => i % codes.length); const X = A.indexRaw(C.prepare(s));
+  const text = 'AF코드\tAF코드이름\t거래액\nNEW1\t알 수 없는 이름\t45,000\nNEW2\t다른 매체\t7,000\nNEW3\t없는 코드\t1,000\nAF0\t기존\t10,000', go = codes => build({ ...MONTH, X, today: { date: '2026-12-22', hour: 10, text, codes } });
+  assert.deepEqual([...go().now.need], ['NEW1', 'NEW2', 'NEW3']); assert.equal(go().now.none.fresh, 3);
+  const T = go({ NEW1: { md: '카카오', pr: '비즈보드', src: '거래액확대', pno: '900002', camp: '골프', sub: '골프', afn: '골프_배너C(ADID)' }, NEW2: { md: '토스', src: '거래액확대' } });
+  assert.equal(row(T, 'K04').now.trev, 45000); assert.equal(T.now.booked, 2); assert.deepEqual([T.now.none.n, T.now.none.fresh], [2, 1]);      // 조정 대상이 아닌 매체는 알리지 않는다
+});

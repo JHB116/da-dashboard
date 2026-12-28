@@ -20,13 +20,14 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 import budget_sheet as bs
+import af_codes as ac
 import gemini_memo as gm
 import media_mix as mm
 import targets as tgm
 import today_file as tf
 
 # 새 버전을 올려도 켜져 있는 서버는 이 모듈들을 옛 코드로 계속 쓴다(화면만 새것이 된다). 파일이 바뀌었으면 다시 읽는다
-for _m in (bs, gm, mm, tgm, tf):      # mm · tf 가 bs 를 쓰므로 bs 가 먼저
+for _m in (bs, ac, gm, mm, tgm, tf):      # ac · mm · tf 가 bs 를 쓰므로 bs 가 먼저
     _src = Path(_m.__file__).read_bytes()
     if getattr(_m, 'LOADED', None) != _src:
         importlib.reload(_m)
@@ -65,14 +66,14 @@ def page(stamp):
 
 
 api_key, model = gm.load_config(st.secrets)
-sheet_link, mix_link = bs.default_link(st.secrets), mm.default_link(st.secrets)
+sheet_link, mix_link, af_link = bs.default_link(st.secrets), mm.default_link(st.secrets), ac.default_link(st.secrets)
 tableau = tf.config(st.secrets)
 stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', *SCRIPTS))
 request = DASHBOARD(
     html=page(stamp), pageStamp='|'.join(map(str, stamp)),
     gemini={'configured': bool(api_key), 'model': st.session_state.get('gemini_model', model)},
     memoResponse=st.session_state.get('memo_response'), sheetResponse=st.session_state.get('sheet_response'),
-    sheetDefault=bool(sheet_link), mixDefault=bool(mix_link), localFiles=tf.LOCAL, tableauToken=bool(tableau),      # 링크 자체는 화면에 보내지 않는다
+    sheetDefault=bool(sheet_link), mixDefault=bool(mix_link), afDefault=bool(af_link), localFiles=tf.LOCAL, tableauToken=bool(tableau),      # 링크 자체는 화면에 보내지 않는다
     key='da-dashboard-v2', default=None,
 )
 if isinstance(request, dict) and request.get('type') == 'gemini_memo' and request.get('id'):
@@ -110,6 +111,7 @@ def read_budget(req):
 
 
 SERVE = {'budget_sheet': read_budget, 'targets': read_targets, 'tableau_today': lambda req: {'text': tf.rest(tableau) if tableau else tf.fetch()},
+         'af_codes': lambda req: {'codes': ac.fetch(req.get('link') or af_link, req.get('codes'))},
          'media_mix': lambda req: {'mix': mm.fetch(req.get('link') or mix_link, req.get('apply', ''), wide=bool(req.get('wide')))}}
 if isinstance(request, dict) and request.get('type') in SERVE and request.get('id'):
     rid = str(request['id'])[:100]

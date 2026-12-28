@@ -2104,7 +2104,7 @@ function adBuild() {
   adNext = null; if (adT.nextM) { const k = C.iso(adT.nextM), e = C.iso(AJ.parseSheet(d.sheet, adApply()).days[6]); adNext = AJ.build(AJ.parseSheet(d.sheet, adApply()), X, adOpt(k, e)); }      // 월이 바뀌는 주: 다음 달 날짜의 하루 예산
 }
 let adNext = null;
-const adOpt = (apply, to) => ({ mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay() } : null, params: AD.params && AD.params.v, capx: AD.capx, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
+const adOpt = (apply, to) => ({ mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay(), codes: AD.codes && AD.codes.map } : null, params: AD.params && AD.params.v, capx: AD.capx, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
 const adSimilar = () => cache.adSim || (cache.adSim = AJ.similarFinder(R));
 const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, agency: adDay().agency, agMap: adDay().agMap, similar: adSimilar() });
 const adPct = v => (v == null || !isFinite(v) ? '–' : Math.round(v) + '%');
@@ -2118,6 +2118,7 @@ function renderAdjust(main) {
   if (!adSeen) { adSeen = true; S.adApply = ''; }      // 화면을 열면 늘 오늘부터
   adErr = ''; adAutoFetch();
   try { adBuild(); } catch (e) { adErr = e.message; adT = null; }
+  adCodeAuto();
   const d = adDay(), T = adT, st = adSt(), mo = adMode();
   let h = `<div class="ad"><section><div class="sec-h"><h2>캠페인 조정</h2><span class="desc">카카오 · 네이버 · 인스타그램의 거래액확대 · 신규고객확대 · e영업. 실적은 ${adYmd(lastDate())}까지${window.DA_BUILD ? ` · 화면 버전 ${esc(window.DA_BUILD)}` : ''}</span></div>`;
   const gR = T ? T.goal : mo.goal;
@@ -2162,8 +2163,8 @@ function adInputs(T, d) {
   if (real > day) b += `<p class="neg" style="margin:2px 0">로우가 ${AJ.md(C.dnum(lastDate()))}까지라 ${AJ.md(C.dnum(day))} 실적으로 읽습니다. 오늘 실적을 넣으려면 최신 백업을 먼저 넣어 주세요.</p>`;
   if (adTabErr) b += `<p class="neg" style="margin:2px 0">${esc(adTabErr)}</p>`;
   if (!adTabOn()) b += `<input type="text" id="adTab" style="width:100%" aria-label="태블로 링크" placeholder="태블로 당일실적 화면의 주소를 한 번만 붙여넣으세요"><p class="hint">다음부터는 '태블로에서 받기' 버튼이 생깁니다. 링크는 이 브라우저와 백업 파일에만 저장됩니다.</p>`;
-  if (n) b += `${N ? `<p style="margin:0 0 4px">${N.n}행 읽음 · 시트 ${N.linked}행과 연결${N.named.length ? ` · <span title="${esc(N.named.slice(0, 30).join('\n'))}">로우에 없는 새 AF코드 ${N.named.length}개는 이름으로 이음</span>` : ''} · 총결제거래액 ${adWon(AJ.MEDIA.reduce((x, m) => x + N.sofar[m].trev, 0))}원${N.hasCost ? ` · 광고비 ${adWon(AJ.MEDIA.reduce((x, m) => x + N.sofar[m].cost, 0))}원` : ''}</p><p class="hint">읽은 열: ${esc(N.heads.join(', '))}${N.hasCost ? '' : '. 광고비 열이 없어 세팅 금액 × 시간대 소진 비중만큼 쓴 것으로 봅니다. 아래에 매체 관리자 화면의 오늘 광고비 합계(e영업 포함)를 적으면 그 값으로 계산합니다'}${N.est ? '. 총결제거래액 열이 없어 순결제거래액을 최근 28일 비율로 총결제로 환산했습니다. 태블로에 총결제거래액 열을 넣으면 정확해집니다' : ''}</p>${N.miss ? `<p class="neg" style="margin:2px 0">${esc(N.miss)}</p>` : ''}` : T ? `<p class="neg" style="margin:2px 0">${esc(T.nowErr)}</p>` : '<p class="hint">예산시트를 받으면 함께 계산합니다.</p>'}
-    <div class="bar2"><span class="field"><input type="text" class="won" style="width:48px" id="adHour" value="${n.hour}" aria-label="몇 시까지의 실적"> 시까지의 실적</span>${N && !N.hasCost ? AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `<label class="field">${m} 광고비 <input type="text" inputmode="numeric" class="won" style="width:92px" data-ad-sp="${m}" value="${(n.spend || {})[m] ? AJ.won(n.spend[m]) : ''}"></label>`).join('') : ''}${adTabOn() ? tabBtn : ''}<button class="lnk" data-ad="nowdel">지우고 다시 넣기</button></div>`;
+  if (n) b += `${N ? `<p style="margin:0 0 4px">${N.n}행 읽음 · 시트 ${N.linked}행과 연결${N.booked ? ` · 로우에 없는 새 AF코드 ${N.booked}개는 AF코드 시트에서 찾음` : ''}${N.named.length ? ` · <span title="${esc(N.named.slice(0, 30).join('\n'))}">로우에 없는 새 AF코드 ${N.named.length}개는 이름으로 이음</span>` : ''} · 총결제거래액 ${adWon(AJ.MEDIA.reduce((x, m) => x + N.sofar[m].trev, 0))}원${N.hasCost ? ` · 광고비 ${adWon(AJ.MEDIA.reduce((x, m) => x + N.sofar[m].cost, 0))}원` : ''}</p><p class="hint">읽은 열: ${esc(N.heads.join(', '))}${N.hasCost ? '' : '. 광고비 열이 없어 세팅 금액 × 시간대 소진 비중만큼 쓴 것으로 봅니다. 아래에 매체 관리자 화면의 오늘 광고비 합계(e영업 포함)를 적으면 그 값으로 계산합니다'}${N.est ? '. 총결제거래액 열이 없어 순결제거래액을 최근 28일 비율로 총결제로 환산했습니다. 태블로에 총결제거래액 열을 넣으면 정확해집니다' : ''}</p>${N.miss ? `<p class="neg" style="margin:2px 0">${esc(N.miss)}</p>` : ''}` : T ? `<p class="neg" style="margin:2px 0">${esc(T.nowErr)}</p>` : '<p class="hint">예산시트를 받으면 함께 계산합니다.</p>'}
+    <div class="bar2"><span class="field"><input type="text" class="won" style="width:48px" id="adHour" value="${n.hour}" aria-label="몇 시까지의 실적"> 시까지의 실적</span>${N && !N.hasCost ? AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `<label class="field">${m} 광고비 <input type="text" inputmode="numeric" class="won" style="width:92px" data-ad-sp="${m}" value="${(n.spend || {})[m] ? AJ.won(n.spend[m]) : ''}"></label>`).join('') : ''}${adTabOn() ? tabBtn : ''}<button class="lnk" data-ad="nowdel">지우고 다시 넣기</button></div>${net ? adCodeBox(N) : ''}`;
   else b += `<textarea id="adNow" rows="3" aria-label="당일 실적 붙여넣기" placeholder="태블로에서 오늘 실적 표를 제목 줄까지 복사해 붙여넣으세요. 없어도 최근 7일 실적으로 예상합니다"></textarea><div class="bar2">${adTabOn() ? tabBtn : ''}<button class="btn" data-ad="nowfile">CSV 파일 고르기</button>${adTabLink() && !adTabTok() ? '<button class="lnk" data-ad="tablink">태블로 링크 바꾸기</button>' : ''}<input type="file" id="adNowF" accept=".csv,.tsv,.txt" hidden><span class="hint">AF코드 · 주문고객수 · 거래액 · 첫구매고객수 열을 읽습니다</span></div>`;
   return `<div class="ad-in" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">${a}${b}</div>${c}</div>`;
 }
@@ -2359,6 +2360,8 @@ document.addEventListener('click', async e => {
     case 'tgfile2': $id('adTgF2').click(); return;
     case 'gomix': { const x = $id('adMix'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } else toast('배포된 대시보드나 ★run_dashboard.bat로 열면 미디어믹스를 받아올 수 있습니다'); return; }
     case 'mixget': adMixFetch(); return;
+    case 'codeget': adCodeFetch(); return;
+    case 'codelink': adCodeErr = ''; AD.mode = { ...(AD.mode || {}), codeLink: '', ts: Date.now() }; await adSave(); render(true); return;
     case 'mixlink': adMixErr = ''; AD.mode = { ...(AD.mode || {}), mixLink: '', ts: Date.now() }; await adSave(); render(true); return;
     case 'nopaste': adPaste = false; render(true); return;
     case 'copy': copyText(adPrompt(), '요약을 복사했습니다. Claude 프로젝트에 붙여넣으세요'); return;
@@ -2389,6 +2392,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'adNowF') { if (t.files[0]) adNowFile(t.files[0]); t.value = ''; }
   else if (t.id === 'adTgF' || t.id === 'adTgF2') { if (t.files[0]) openFiles([t.files[0]]); }
   else if (t.id === 'adSpan') { S.adSp = t.value; render(true); }
+  else if (t.id === 'adCode') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. AF코드 시트 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), codeLink: v, ts: Date.now() }; await adSave(); render(true); adCodeFetch(); }
   else if (t.id === 'adTab') { const v = t.value.trim(); if (!v) return; if (!AJ.tableauCsv(v)) { toast('태블로 화면 주소가 아닙니다. 당일실적 화면을 연 상태에서 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), tabLink: v, ts: Date.now() }; await adSave(); render(true); }
   else if (t.id === 'adMix') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 미디어믹스 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), mixLink: v, ts: Date.now() }; await adSave(); adMixFetch(); }
   else if (ds.adSp) { const n = (AD.days[adNowDay()] || {}).now, v = Math.round(+t.value.replace(/[,원\s]/g, '')) || 0; if (n) { await adSet({ now: { ...n, spend: { ...(n.spend || {}), [ds.adSp]: v } } }, adNowDay()); adLater(); } }
@@ -2407,7 +2411,7 @@ document.addEventListener('change', async e => {
   }
 });
 document.addEventListener('paste', e => {      // 붙여넣는 즉시 읽는다
-  const t = e.target; if (t.id === 'adLink' || t.id === 'adTab' || t.id === 'adMix' || t.id === 'drMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
+  const t = e.target; if (t.id === 'adLink' || t.id === 'adCode' || t.id === 'adTab' || t.id === 'adMix' || t.id === 'drMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
   if (t.id !== 'adSheet' && t.id !== 'adAns' && t.id !== 'adNow') return;
   const txt = e.clipboardData && e.clipboardData.getData('text/plain'); if (!txt) return;
   e.preventDefault(); t.id === 'adSheet' ? adSheetIn(txt) : t.id === 'adNow' ? adNowIn(txt) : adAnsIn(txt);
@@ -2513,6 +2517,24 @@ async function adMixFetch() {
   adMixBusy = false; if (S.page === 'adjust') render(true);
 }
 window.DA_SHEET_READY = () => { if (S.page === 'adjust' && R) adAutoFetch(); else if (S.page === 'drill' && R && !drReady && S.drill.dims.some(d => MIX_DIMS.has(d))) { drReady = true; render(true); } };
+// AF코드 시트 — 당일 실적에 있지만 로우에 없는 코드만 물어봐 AD.codes 에 둔다. 시트에도 없던 코드는 30분 뒤에 다시 물어본다
+const adCodeLink = () => (AD.mode && AD.mode.codeLink) || '';
+const adHasCode = () => !!window.DA_SHEET && !!(adCodeLink() || window.DA_SHEET.savedAf);
+let adCodeBusy = false, adCodeErr = '', adCodeTried = '';
+const adCodeWant = () => { const k = AD.codes || {}, map = k.map || {}, miss = Date.now() - (k.ts || 0) < 18e5 ? k.miss || [] : []; return adT && adT.now ? adT.now.need.filter(c => !Object.hasOwn(map, c) && !miss.includes(c)) : []; };
+async function adCodeFetch() {
+  const need = adT && adT.now ? adT.now.need : []; if (!adHasCode() || adCodeBusy || !need.length) return;
+  adCodeBusy = true; adCodeErr = ''; if (S.page === 'adjust') render(true);
+  try { const r = await srv({ type: 'af_codes', link: adCodeLink(), codes: need }); AD.codes = { map: r.codes, miss: need.filter(c => !Object.hasOwn(r.codes, c)), ts: Date.now() }; await adSave(); }
+  catch (e) { adCodeErr = e.message; }
+  adCodeBusy = false; if (S.page === 'adjust') render(true);
+}
+function adCodeAuto() { const w = adCodeWant().join(','); if (!w || !adHasCode() || adCodeBusy || adCodeTried === w) return; adCodeTried = w; setTimeout(adCodeFetch, 0); }
+function adCodeBox(N) {
+  if (!adHasCode()) return `<input type="text" id="adCode" style="width:100%;margin-top:6px" aria-label="AF코드 시트 링크" placeholder="AF코드 시트 링크를 한 번만 붙여넣으세요"><p class="hint">'사용_DA' 탭을 연 상태의 주소를 넣으면, 로우에 아직 없는 새 AF코드의 매체 · 비용출처 · 기획전을 그 시트에서 찾습니다.${N && N.need.length ? ` 지금 ${N.need.length}개가 해당합니다.` : ''}</p>`;
+  const miss = N ? N.need.filter(c => !Object.hasOwn((AD.codes || {}).map || {}, c)) : [];
+  return `<div class="bar2"><span class="hint">${adCodeBusy ? 'AF코드 시트에서 찾는 중…' : N && N.need.length ? `로우에 없는 AF코드 ${N.need.length}개${miss.length ? ` · <span title="${esc(miss.slice(0, 30).join(', '))}">시트에서 못 찾은 코드 ${miss.length}개</span>` : ' 모두 AF코드 시트에 있음'}` : 'AF코드 시트 연결됨'}</span>${N && N.need.length ? `<button class="btn" data-ad="codeget"${adCodeBusy ? ' disabled' : ''}>AF코드 다시 찾기</button>` : ''}${adCodeLink() ? '<button class="lnk" data-ad="codelink">AF코드 시트 링크 바꾸기</button>' : ''}</div>${adCodeErr ? `<p class="neg" style="margin:2px 0">${esc(adCodeErr)}</p>` : ''}`;
+}
 let drReady = false;      // 서버 연결은 화면을 그린 뒤에 알게 된다 — 처음 한 번만 다시 그린다
 // 적용일마다 화면을 처음 열 때 한 번 자동으로 받는다. 이미 Claude 답을 넣었으면 건드리지 않는다
 function adAutoFetch() {

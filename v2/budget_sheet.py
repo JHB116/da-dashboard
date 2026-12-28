@@ -44,8 +44,9 @@ def _get(url, timeout):
         return r.read(MAX_BYTES + 1)
 
 
-def download(link, transport=_get, timeout=60):
-    url = f'https://docs.google.com/spreadsheets/d/{sheet_id(link)}/export?format=xlsx'
+def download(link, transport=_get, timeout=60, tab=None):
+    """엑셀 전체. tab(gid)을 주면 그 탭만 CSV 로"""
+    url = f'https://docs.google.com/spreadsheets/d/{sheet_id(link)}/export?format=' + ('xlsx' if tab is None else f'csv&gid={tab}')
     try:
         body = transport(url, timeout)
     except urllib.error.HTTPError as e:
@@ -56,7 +57,7 @@ def download(link, transport=_get, timeout=60):
         raise SheetError('구글 시트에 연결하지 못했습니다. 잠시 뒤 다시 받아 주세요') from e
     if len(body) > MAX_BYTES:
         raise SheetError('시트가 너무 큽니다(40MB 초과). 지난 주차 탭을 다른 파일로 옮겨 주세요')
-    if not body.startswith(b'PK'):                       # 비공개 시트는 로그인 화면(HTML)이 온다
+    if not body.startswith(b'PK') if tab is None else re.match(rb'\s*<(!doctype|html)', body, re.I):                       # 비공개 시트는 로그인 화면(HTML)이 온다
         raise SheetError("시트를 열 수 없습니다. 공유가 '링크가 있는 모든 사용자'인지 확인해 주세요")
     return body
 
