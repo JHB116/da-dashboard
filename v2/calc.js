@@ -362,7 +362,7 @@
     };
     const add = (...L) => { const v = L.filter(Boolean); return v.length ? { cost: v.reduce((a, x) => a + x.cost, 0), nrev: v.reduce((a, x) => a + x.nrev, 0), days: v.reduce((a, x) => a + (x.days || 0), 0) } : null; };
     const ratio = (a, b) => ({ cost: a && b && b.cost > 0 ? a.cost / b.cost : null, nrev: a && b && b.nrev > 0 ? a.nrev / b.nrev : null });
-    const am = +iso(asof).slice(5, 7), mS = dnum(`${keys[am - 1]}-01`), mE = mS + monthDays(y, am) - 1, r28 = sum(asof - 27, asof), p28 = sum(asof - 27, asof, 364);
+    const am = +iso(asof).slice(5, 7), mS = dnum(`${keys[am - 1]}-01`), r28 = sum(asof - 27, asof), p28 = sum(asof - 27, asof, 364);
     const byM = asof - mS + 1 >= 7, rt = byM ? ratio(sum(mS, asof), sum(mS, asof, 364)) : ratio(r28, p28), avg28 = r28 && { cost: r28.cost / r28.days, nrev: r28.nrev / r28.days };
     const fc = (x, to) => {                                       // x + 남은 날(asof+1 ~ to) 예상
       if (!x) return null; if (to <= asof) return { ...x };
@@ -384,13 +384,12 @@
       if (fx.spend > 0) { t.cost = fx.spend; td = { ...td, cost: fx.spend * f('cost') }; }
       if (fx.roas > 0) { t.roas = fx.roas; td = { ...td, roas: fx.roas }; }
     }
-    const cur = months[am - 1], ws = asof - (dow(asof) + 6) % 7, wk = ((T.weekly || {})[iso(ws)]) || null;
+    const cur = months[am - 1];
     const out = { y, asof, live, el: asof - y0 + 1, days: y1 - y0 + 1, left: y1 - asof, missing: has.length < 12 ? keys.filter(k => !has.includes(k)) : [], months, fixed, plan, avg28, byMonth: byM, noPrev: !sum(asof + 1, y1, 364) && live,
       year: { x, p: sum(y0, asof, 364), t, td, fc: fc(x, y1) } };
     out.need = live && t ? { cost: Math.max(0, t.cost - x.cost) / out.left, nrev: Math.max(0, t.nrev - x.nrev) / out.left } : null;
     if (live) {
-      out.month = { ...cur, fc: fc(cur.x, mE), end: mE };
-      const we = ws + 6; out.week = { a: ws, b: asof, end: we, x: sum(ws, asof), p: sum(ws, asof, 364), t: tg(periodTarget(T, bucket, 'week', { key: iso(ws), start: ws, end: we }, lastDate)), full: wk ? tg(wk) : null, info: weekInfo(asof) };
+      out.month = cur;
     }
     return out;
   }

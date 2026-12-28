@@ -142,7 +142,7 @@ test('연간 KPI: 연간 목표 = 월 목표 합, 진행 중인 달은 오늘까
   assert.deepEqual([G.month.state, G.month.t.nrev, G.month.full.nrev, G.year.td.nrev], ['진행 중', 10000, 15000, 175000]);
   assert.equal(G.year.p.nrev, 354 * 500);                                                         // 전년 = 25.1.2 ~ 25.12.21 (364일 전)
   // 남은 11일(12/21~31)의 364일 전 = 25.12.22~26.1.1 → 25년 10일 × 500 + 26년 1일 × 450, 이달 전년비 0.9 를 곱한다
-  assert.ok(Math.abs(G.year.fc.nrev - (354 * 450 + (10 * 500 + 450) * 0.9)) < 1e-6); assert.equal(G.week.t.nrev, 3500); assert.equal(G.months[11].x.days, 20);
+  assert.ok(Math.abs(G.year.fc.nrev - (354 * 450 + (10 * 500 + 450) * 0.9)) < 1e-6); assert.equal(G.months[11].x.days, 20);
   const p = C.goalYear(r, s, T, 'TOTAL', 2025); assert.equal(p, null);                              // 목표가 없는 해
   T.monthly.TOTAL['2025-03'] = { spend: 1, rev: 1 }; const q = C.goalYear(r, s, T, 'TOTAL', 2025); assert.deepEqual([q.live, q.el, q.year.p, q.month, q.missing.length], [false, 365, null, undefined, 11]);
 });
