@@ -612,3 +612,27 @@ test('양식: 하루 평균 · 기간 합계 문구와 새 원칙', () => {
   const p = A.prompt(wk({})); for (const q of [/\*\*하루 평균 금액\*\*이다\. 요일별 배분은 프로그램이 계산한다/, /budget 합계는 하루 평균/, /현재 설정의 2배까지로/, /판정ROAS 200% 미만이면 매출이 있어도 OFF/, /요일 효율 때문에 나누지는 않는다/, /ideas의 src에는 원래 비용출처/, /## 날짜별 금액이나 종료일이 정해진 행/]) assert.match(p, q);
   for (const q of [/매일 쓸 하루 금액/, /매출이 있는 행은 우선 감액/, /날짜마다 금액이 다를 때만/, /브랜드비용은 설정을 유지/]) assert.doesNotMatch(p, q);
 });
+
+// ── 적용 기간 기본값 · 월이 바뀌는 주 ─────────────────────────────
+test('적용 마지막 날 기본값: 그날 하루, 그 주의 마지막 출근일이면 일요일까지, 월말에서 끊는다', () => {
+  const f = d => C.iso(A.defaultTo(C.dnum(d)));
+  for (const d of ['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-17']) assert.equal(f(d), d);      // 월~목 · 일
+  assert.equal(f('2027-01-15'), '2027-01-17'); assert.equal(f('2027-01-16'), '2027-01-17');
+  assert.equal(f('2026-12-24'), '2026-12-27');      // 금요일이 공휴일 → 목~일
+  assert.equal(f('2028-01-25'), '2028-01-30');      // 수~금이 연휴 → 화~일
+  assert.equal(f('2026-09-23'), '2026-09-27');      // 목 · 금이 공휴일 → 수~일
+  assert.equal(f('2030-09-10'), '2030-09-15'); assert.equal(f('2026-12-31'), '2026-12-31'); assert.equal(f('2027-01-01'), '2027-01-03');
+  assert.equal(f('2027-05-04'), '2027-05-04');      // 주중 하루 휴일은 그날만
+});
+test('월이 바뀌는 주: 기간은 월말에서 끊고, 다음 달 날짜는 다음 달 목표로 계산한다', () => {
+  const days = Array.from({ length: 7 }, (_, i) => { const n = C.dnum('2026-12-28') + i, [, m, d] = C.iso(n).split('-'); return `${+m}/${+d}`; });
+  const text = F.sheet().split('\r\n').map((l, i) => { if (i !== 1) return l; const c = l.split('\t'); let k = 0; return c.map(v => (/12\/2[1-7]/.test(v) ? v.replace(/12\/2[1-7]/, () => days[k++ % 7]) : v)).join('\t'); }).join('\r\n');
+  const x = A.indexRaw(C.prepare(F.raw('2026-12-01', '2026-12-27'))), mk = (apply, to, t, s) => A.build(A.parseSheet(text, apply), x, { apply, to, target: { spend: t }, targetSns: { spend: s } });
+  const T = mk('2026-12-28', '2027-01-03', 31000000, 15500000), J = mk('2027-01-01', '2027-01-03', 62000000, 31000000), pot = q => q.limits.find(l => l.groups);
+  assert.deepEqual([C.iso(T.to), T.span, C.iso(T.nextM)], ['2026-12-31', 4, '2027-01-01']); assert.deepEqual([C.iso(J.to), J.span, J.nextM], ['2027-01-03', 3, null]);
+  assert.equal(T.months.포탈.even, 1000000); assert.equal(J.months.포탈.remain, 31); assert.equal(J.months.포탈.spent, 0); assert.equal(J.months.포탈.m, 1);
+  // 5행(새행사)은 목요일부터 예정: 12월에는 12/31 하루치만, 1월에는 1/1~1/3 치만 뺀다
+  const w = row(T, 'K05'); assert.equal(w.state, 'wait'); assert.equal(T.months.포탈.hold, w.plan[3]); assert.ok(w.plan[4] > 0);
+  assert.equal(pot(T).avail, Math.floor((T.months.포탈.rest + T.months.SNS.rest) / 4 - T.months.포탈.chsDay));
+  assert.match(A.prompt(T), /1\/1\(금\)부터는 다음 달 예산으로 따로 조정하므로 이번 답은 12\/31\(목\)까지만/); assert.doesNotMatch(A.prompt(J), /다음 달 예산으로/);
+});
