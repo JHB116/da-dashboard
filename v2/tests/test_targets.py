@@ -32,6 +32,9 @@ def test_targets_match_old(tmp_path):
     for k, v in n['monthly']['TOTAL'].items():
         ov = o['monthly']['TOTAL'][(int(k[:4]), int(k[5:]))]
         assert abs(ov['spend'] - v['spend']) < 1 and abs(ov['rev'] - v['rev']) < 1
+    for ym, l in n['weekly_rows'].items():          # 매체별 주차 목표의 합 = 전체
+        for i, (d, sp, _) in enumerate(l):
+            assert abs(sum(m[ym][i][1] for m in n['weekly_media'].values()) - sp) < 1 and all(m[ym][i][0] == d for m in n['weekly_media'].values())
     for k, v in n['weekly'].items():
         iso = pd.Timestamp(k).isocalendar()
         assert abs(o['weekly'][(int(iso[0]), int(iso[1]))]['spend'] - v['spend']) < 1

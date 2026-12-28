@@ -11,6 +11,7 @@
    "weekly": {"월요일 YYYY-MM-DD": {"spend", "rev"}},
    "weekly_rows": {"YYYY-MM": [["시작일", spend, rev], …]},   # 진행 중인 달 MTD 목표용
    "monthly_media": {"SNS"|"버즈빌"|"포탈": {"YYYY-MM": {"spend", "rev"}}},   # 신규 양식만
+   "weekly_media": {"SNS"|"버즈빌"|"포탈": {"YYYY-MM": [["시작일", spend, rev], …]}},   # 신규 양식만. 주는 월말 · 월초에서 끊겨 있다
    "file": 파일명}
 """
 from __future__ import annotations
@@ -63,7 +64,7 @@ def parse_targets(data: bytes, name: str = '') -> dict:
         if wk_sheet:
             w = pd.read_excel(xls, sheet_name=wk_sheet, header=0)
             w.columns = [str(c).strip() for c in w.columns]
-            weekly, rows = {}, {}
+            weekly, rows, wk_media = {}, {}, {m: {} for m in media}
             for _, r in w.iterrows():
                 lab = str(r.get('기간', ''))
                 if 'TOTAL' in lab:
@@ -85,7 +86,13 @@ def parse_targets(data: bytes, name: str = '') -> dict:
                 acc = rows.setdefault(f'{yr}-{mo:02d}', {}).setdefault(sd.strftime('%Y-%m-%d'), [0.0, 0.0])
                 acc[0] += sp
                 acc[1] += rv
+                md = str(r.get('광고유형', '')).strip()
+                if md in wk_media and (sp or rv):
+                    a = wk_media[md].setdefault(f'{yr}-{mo:02d}', {}).setdefault(sd.strftime('%Y-%m-%d'), [0.0, 0.0])
+                    a[0] += sp
+                    a[1] += rv
             out['weekly'] = {k: v for k, v in weekly.items() if v['spend'] or v['rev']}
+            out['weekly_media'] = {m: {ym: [[d, v[0], v[1]] for d, v in sorted(wk.items())] for ym, wk in q.items()} for m, q in wk_media.items()}
             out['weekly_rows'] = {ym: [[d, v[0], v[1]] for d, v in sorted(wk.items())] for ym, wk in rows.items()}
         return out
     # 구 양식 (하위 호환)

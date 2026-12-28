@@ -1505,10 +1505,11 @@ function addPeriodDims(ds) {
   }
   return ds;
 }
-// AF코드 단계는 최근 92일 AF 데이터(백업의 af)로 계산한다
+// AF코드 단계는 AF 데이터(백업의 af: 최근 두 달 + 전년의 같은 두 달)로 계산한다
+function afSpans() { const o = []; for (const d of P.af.dates) { const l = o[o.length - 1]; if (l && C.dnum(d) - C.dnum(l[1]) <= 7) l[1] = d; else o.push([d, d]); } return o.map(([a, b]) => `${a} ~ ${b}`).join(', '); }
 function afData() { return P && P.af ? (cache.RA || (cache.RA = addPeriodDims(C.prepare(P.af)))) : null; }
 // 최적화 · 타겟팅 단계 — 미디어믹스 전체 기간을 받아(IndexedDB 'mixAll') 로우에 붙인다. 못 받으면 캠페인 조정이 받아 둔 것(적용일 앞뒤)
-//  ADID/관심사 구분은 AF코드이름에 있어 AF 데이터가 있는 최근 92일은 그 행으로, 그 앞은 원래 행으로 계산한다
+//  ADID/관심사 구분은 AF코드이름에 있어 AF 데이터가 있는 날은 그 행으로, 나머지는 원래 행으로 계산한다
 let MIXA = null, mixBusy = false, mixErr = '', mixTried = '';
 const mixNow = () => (MIXA && (!window.DA_SHEET || MIXA.link === adMixLink()) ? MIXA : AD.mix);
 function mixData(useAf) {
@@ -1608,7 +1609,7 @@ function renderDrill(main) {
   const span = curR.length ? `${C.iso(R.dn[curR[0]])} ~ ${C.iso(R.dn[curR[curR.length - 1]])}` : at.range;
   const title = hasPeriod && !c.custom ? `${c.sh[0].label} ~ ${at.label}` : `${at.label}${at.partial ? ' (진행 중)' : ''}`;
   const notes = [];
-  if (useAf) notes.push(`AF코드는 최근 ${P.af.dates.length}일(${P.af.dates[0]} ~ ${P.af.dates[P.af.dates.length - 1]})만 담겨 있어${cur.length < curR.length ? ` 이 기간 중 ${cur.length}일만` : ''} 계산합니다`);
+  if (useAf) notes.push(`AF코드는 최근 두 달과 전년 같은 두 달(${afSpans()})만 담겨 있어${cur.length < curR.length ? ` 이 기간 중 ${cur.length}일만` : ''} 계산합니다`);
   if (qHidden) notes.push(`검색어 '${q}' — 단계에 없는 ${['md', 'camp', 'sub'].filter(d => !D.dims.includes(d) && ds.dims[d]).map(d => DIM_NAME[d]).join(' · ')} 이름까지 찾아, 맞는 행만 합계에 넣습니다`);
   if (D.cmp && S.cu && S.cu.noCmp) notes.push('전체 기간은 비교를 표시하지 않습니다 — 올해 · 이번달 · 이번주 · 직접 지정에서 전년 같은 요일 기간과 비교합니다');
   else if (D.cmp && hasPeriod) notes.push('기간 단계가 있으면 비교는 표시하지 않습니다');
@@ -1687,7 +1688,7 @@ function renderDrill(main) {
   if (cut) body += `<tr><td colspan="${ms.length + 1 + (showPromo ? 1 : 0)}" class="hint">행이 많아 ${DRILL_MAX_ROWS.toLocaleString()}행까지만 보여 줍니다 — 일부를 접거나 필터 · 검색으로 좁혀 주세요</td></tr>`;
   $id('drTbl').innerHTML = `<thead><tr><th>${D.dims.map(d => DIM_NAME[d]).join(' › ')}</th>${showPromo ? '<th class="pno">기획전번호</th>' : ''}${ms.map(m => `<th${m.k === 'roas' ? ' class="roas"' : ''}><b>${m.n}</b>${tUnit(m)}</th>`).join('')}</tr></thead>
     <tbody><tr class="tot" data-key=""><td><button class="nm" data-dsel="">합계</button></td>${showPromo ? '<td class="pno"></td>' : ''}${cellRow({ s: t.total })}</tr>${body || `<tr><td colspan="${ms.length + 1 + (showPromo ? 1 : 0)}" class="hint">${emptyWhy()}</td></tr>`}</tbody>`;
-  // 선택 항목 추이 (연도 겹쳐보기) — 기간 단계는 조건에서 뺀다, AF코드는 최근 92일만
+  // 선택 항목 추이 (연도 겹쳐보기) — 기간 단계는 조건에서 뺀다, AF코드는 AF 데이터가 있는 날만
   const selKey = D.sel && t.nodes.has(D.sel) ? D.sel : '';
   const name = selKey ? selKey.split('|').map((ix, L) => ds.dims[D.dims[L]][+ix] || '(빈 값)').join(' › ') : '합계';
   const kw = selKey ? C.keyWhere(ds, D.dims, selKey) : {};
@@ -1699,7 +1700,7 @@ function renderDrill(main) {
     s2 = o;
   }
   const ys = yearSeries(s2, c.ps, c.sh, at), tk = keys;   // 위 표의 핵심 지표 · 전체 지표와 같은 목록
-  $id('drSelSec').innerHTML = `<div class="sec-h"><h2>선택 항목 추이 · ${esc(name)}</h2><span class="desc">${GRAIN_N[S.grain]} · ${S.mode === 'avg' ? '일평균' : '누계'} · 연도 겹쳐보기 · ${D.cols === 'all' ? '전체' : '핵심'} 지표 ${keys.length}개(위 표와 같음)${useAf ? ' · AF코드는 최근 92일만' : ''}</span>${yearBtns(c)}</div><div class="charts">${tk.map(k => `<div class="card cc"><div class="cc-t">${C.METRIC[k].n}<span class="hint">${C.unit(C.METRIC[k], S.mode)}</span></div><div class="cc-b" id="dc-${k}"></div></div>`).join('')}</div>`;
+  $id('drSelSec').innerHTML = `<div class="sec-h"><h2>선택 항목 추이 · ${esc(name)}</h2><span class="desc">${GRAIN_N[S.grain]} · ${S.mode === 'avg' ? '일평균' : '누계'} · 연도 겹쳐보기 · ${D.cols === 'all' ? '전체' : '핵심'} 지표 ${keys.length}개(위 표와 같음)${useAf ? ' · AF코드는 최근 두 달과 전년 같은 두 달만' : ''}</span>${yearBtns(c)}</div><div class="charts">${tk.map(k => `<div class="card cc"><div class="cc-t">${C.METRIC[k].n}<span class="hint">${C.unit(C.METRIC[k], S.mode)}</span></div><div class="cc-b" id="dc-${k}"></div></div>`).join('')}</div>`;
   drawYearCharts(ys, tk, 'dc-');
 }
 
@@ -2066,7 +2067,7 @@ function adBuild() {
   if (!d.sheet) return;
   const sheet = AJ.parseSheet(d.sheet, adApply()), n = C.dnum(adApply());
   if (!sheet.days.includes(n)) throw new Error(`붙여넣은 시트는 ${AJ.md(sheet.days[0])}~${AJ.md(sheet.days[sheet.days.length - 1])} 주차인데 적용일은 ${AJ.md(n)}입니다. '다시 받기'로 그 주 시트를 받거나 적용일을 바꿔 주세요`);
-  const X = cache.adX || (cache.adX = AJ.indexRaw(afData() || R));
+  const X = cache.adX || (cache.adX = AJ.indexRaw(P.af ? C.prepare(C.afRecent(P.af, lastDate())) : R));
   adT = AJ.build(sheet, X, adOpt(adApply(), adTo()));
   if (d.answer) { try { adAns = AJ.parseAnswer(adT, d.answer); } catch (e) { adAnsErr = e.message; } }
   adCk = AJ.check(adT, adAns, adSt());
@@ -2134,10 +2135,11 @@ function adInputs(T, d) {
   return `<div class="ad-in" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">${a}${b}</div>${c}</div>`;
 }
 // 오늘 하루에 쓸 금액부터 — 월 목표에서 나온 계산은 접어 둔다
-// 이달에 얼마를 썼는지와 상관없이, 월 목표를 날짜 수로 똑같이 나눈 금액
+// 목표 파일의 그 주 목표를 날짜 수로 나눈 금액
 function adEven(T) {
-  const Ms = AJ.GROUPS.map(g => T.months[g.key]).filter(M => M.target), t = Ms.reduce((a, M) => a + M.target, 0); if (!t) return '';
-  return `<p style="margin:2px 0 0">목표상 원래 하루 평균은 <b>${adWon(t / Ms[0].dim)}원</b>입니다 <span class="hint">(${Ms[0].m}월 목표 ${adWon(t)}원 ÷ ${Ms[0].dim}일 · ${Ms.map(M => `${esc(M.key)} ${adWon(M.even)}`).join(' · ')})</span></p>`;
+  const w = AJ.weekTarget(P.targets, C.iso(T.apply)), name = T === adT ? '이번 주' : '그 주';
+  if (!w) return `<p class="hint" style="margin:2px 0 0">${name} 목표가 저장돼 있지 않습니다. 목표 엑셀을 이 화면에 한 번 다시 끌어다 놓으면 ${name} 하루 평균 목표가 나옵니다.</p>`;
+  return `<p style="margin:2px 0 0">${name} 목표는 하루 평균 <b>${adWon(w.day)}원</b>입니다 <span class="hint">(${AJ.md(w.from)}~${AJ.md(w.to)} 목표 ${adWon(w.spend)}원 ÷ ${w.days}일 · ${Object.entries(w.by).map(([k, v]) => `${esc(k)} ${adWon(v / w.days)}`).join(' · ')})</span></p>`;
 }
 function adSummary(T) {
   const L = T.linked, ck = adCk, eff = T.mode === 'eff', unit = T.P.unit, ms = AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)), day = AJ.spanName(T) + (T.span > 1 ? ' 하루' : '');

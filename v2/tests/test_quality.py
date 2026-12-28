@@ -51,3 +51,13 @@ def test_shift_rows_found(tmp_path):
     f2 = tmp_path / 'clean.pkl'
     make_sample.make('2026-10-01', '2026-10-07', seed=3).to_pickle(f2)
     assert bd.build([f2], use_cache=False)['quality']['shift'] == []
+
+
+def test_af_keeps_two_months_and_same_months_last_year(tmp_path):
+    """작년 파일과 올해 파일이 따로여도 전년의 같은 두 달이 담긴다"""
+    f1, f2 = tmp_path / 'y25.pkl', tmp_path / 'y26.pkl'
+    make_sample.make('2025-08-20', '2025-12-31', seed=3).to_pickle(f1)
+    make_sample.make('2026-08-20', '2026-10-05', seed=4).to_pickle(f2)
+    p = bd.build([f1, f2], use_cache=False)
+    assert sorted({d[:7] for d in p['af']['dates']}) == ['2025-09', '2025-10', '2026-09', '2026-10']
+    assert p['row']['dates'][0] == '2025-08-20'

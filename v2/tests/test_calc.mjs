@@ -95,12 +95,14 @@ test('병합: 목표만 먼저 넣고 데이터를 넣어도 목표 유지', () 
   assert.ok(m.row && m.targets && m.targets.monthly);
 });
 
-test('AF코드 섹션 합치기: 새 쪽 날짜 우선 · 최근 92일만', () => {
-  const sec = (from, n, v) => { const dates = []; for (let i = 0; i < n; i++) dates.push(C.iso(C.dnum(from) + i)); return { dates, dims: { af: ['A'] }, f: { d: dates.map((_, i) => i), af: dates.map(() => 0), cost: dates.map(() => v) }, n }; };
-  const m = C.mergeAf(sec('2026-06-01', 100, 1), sec('2026-09-01', 10, 2), '2026-09-10');
-  assert.equal(m.dates.length, 92);
-  assert.equal(m.dates[m.dates.length - 1], '2026-09-10');
-  assert.equal(m.f.cost[m.f.d.indexOf(m.dates.indexOf('2026-09-05'))], 2);
+test('AF코드 섹션 합치기: 새 쪽 날짜 우선 · 이달 · 전월과 전년의 같은 두 달만', () => {
+  const sec = (from, to, v) => { const dates = []; for (let n = C.dnum(from); n <= C.dnum(to); n++) dates.push(C.iso(n)); return { dates, dims: { af: ['A'] }, f: { d: dates.map((_, i) => i), af: dates.map(() => 0), cost: dates.map(() => v) }, n: dates.length }; };
+  const m = C.mergeAf(sec('2024-12-01', '2026-01-05', 1), sec('2026-01-01', '2026-01-10', 2), '2026-01-10');
+  assert.deepEqual([...new Set(m.dates.map(d => d.slice(0, 7)))], ['2024-12', '2025-01', '2025-12', '2026-01']);
+  assert.equal(m.dates.length, 31 * 3 + 10);
+  assert.equal(m.f.cost[m.f.d.indexOf(m.dates.indexOf('2026-01-05'))], 2);
+  const r = C.afRecent(m, '2026-01-10'); assert.equal(r.dates[0], '2025-12-01'); assert.equal(r.n, 41);      // 캠페인 조정은 작년을 보지 않는다
+  assert.equal(C.mergeAf(sec('2025-06-01', '2026-01-10', 1), null, '2026-01-10').dates.length, 41);
   assert.equal(C.mergeAf(null, null, '2026-09-10'), null);
 });
 test('목표: 직접 지정 기간 = 주차 목표 일할 + 주차 없는 날은 월 목표 일할', () => {

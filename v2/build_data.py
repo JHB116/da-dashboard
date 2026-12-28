@@ -64,11 +64,11 @@ ROW_DIMS = {
     'bp': ['구분_브랜드/기획전'],
 }
 DIM_KEYS = list(ROW_DIMS)
-# AF코드(소재) — 가장 잘게 쪼개진 단위라 최근 AF_DAYS 일만 따로 담는다(드릴다운의 AF코드 단계 · 소재 화면용)
+# AF코드(소재) — 가장 잘게 쪼개진 단위라 최근 두 달과 전년의 같은 두 달만 따로 담는다(드릴다운의 AF코드 단계 · 소재 화면용)
 AF_DIMS = {'af': ['구분_AF코드'], 'afn': ['구분_AF코드이름']}
 AF_KEYS = list(AF_DIMS)
 AF_ALL = DIM_KEYS + AF_KEYS
-AF_DAYS = 92
+AF_MONTHS = (0, 1, 12, 13)       # 마지막 날이 든 달에서 몇 달 전까지 (calc.js afKeep 과 같다)
 # 원천 컬럼 → 백업 키 (지표). dashboard.py AGG_COLS 와 같은 목록
 ROW_METRICS = {
     '지표_노출수': 'imp',
@@ -331,10 +331,10 @@ def prep(raw: pd.DataFrame) -> tuple[pd.DataFrame, set]:
 
 
 def load_prepped(path: Path, use_cache: bool = True, with_af: bool = False):
-    """원천 → (일자 × 구분) 합산 DataFrame, 원천에 없던 지표 키[, 최근 AF_DAYS 일의 (일자 × 구분 × AF코드) 합산].
+    """원천 → (일자 × 구분) 합산 DataFrame, 원천에 없던 지표 키[, 최근 14개월의 (일자 × 구분 × AF코드) 합산].
     덩어리마다 바로 합산해 메모리를 아낀다. xlsb · csv · xlsx 는 data/cache/ 에 결과를 캐시"""
     path = Path(path)
-    cache = CACHE_DIR / f'{path.name}.{path.stat().st_size}.v5.pkl'   # v5: 행 밀림 점검 추가
+    cache = CACHE_DIR / f'{path.name}.{path.stat().st_size}.v6.pkl'   # v6: AF코드를 14개월까지 (전년 같은 두 달을 고르려고)
     cacheable = use_cache and path.suffix.lower() in ROW_EXT
     if cacheable and cache.exists() and cache.stat().st_mtime >= path.stat().st_mtime:
         log(f'[원천] 캐시 사용: {path.name} (이미 읽은 파일)')
@@ -372,7 +372,7 @@ def load_prepped(path: Path, use_cache: bool = True, with_af: bool = False):
         log(f'  ! {path.name}: 행 밀림 의심 {int(shift["n"].sum()):,}행 ({", ".join(sorted(shift["kind"].unique()))}) — 대시보드 리뷰 메모의 데이터 점검에 표시')
         dup = pd.concat([dup.assign(kind='dup'), shift], ignore_index=True)
     if len(af):
-        af = af[af['date'] > af['date'].max() - pd.Timedelta(days=AF_DAYS)]
+        af = af[months_ago(af['date'], af['date'].max()) <= max(AF_MONTHS)]      # 어느 두 달을 쓸지는 모든 파일의 마지막 날을 안 뒤 build_af 가 고른다
         af = af.groupby(['date', *AF_ALL], sort=False, observed=True)[METS].sum().reset_index()
     # 순결제거래액 컬럼이 없으면 첫구매 + 윈백 (dashboard.py 와 같다)
     if 'nrev' not in seen_all and {'fpr', 'wbr'} & seen_all:
@@ -719,8 +719,13 @@ def quality_payload(dup_frames: list, base_q: dict | None, new: pd.DataFrame | N
             'checkedShift': sorted(set(bq.get('checkedShift') or []) | new_dates)}
 
 
+def months_ago(dates: pd.Series, last) -> pd.Series:
+    last = pd.Timestamp(last)
+    return (last.year - dates.dt.year) * 12 + last.month - dates.dt.month
+
+
 def build_af(new_frames: list, base_af: dict | None, last_date) -> dict | None:
-    """AF코드 섹션 — 새 파일(같은 날짜는 뒤 파일 우선) + 기존 백업의 나머지 날짜, 전체 마지막 날 기준 최근 AF_DAYS 일만"""
+    """AF코드 섹션 — 새 파일(같은 날짜는 뒤 파일 우선) + 기존 백업의 나머지 날짜, 마지막 날이 든 달 · 그 전월과 전년의 같은 두 달만"""
     parts = []
     new = latest_wins(new_frames) if new_frames else None
     new_dates = set(new['date'].unique()) if new is not None else set()
@@ -735,7 +740,7 @@ def build_af(new_frames: list, base_af: dict | None, last_date) -> dict | None:
         for k in AF_ALL:
             p[k] = p[k].astype(str)
     g = pd.concat(parts, ignore_index=True)
-    g = g[g['date'] > pd.Timestamp(last_date) - pd.Timedelta(days=AF_DAYS)]
+    g = g[months_ago(g['date'], last_date).isin(AF_MONTHS)]
     if not len(g):
         return None
     g = g.groupby(['date', *AF_ALL], sort=False)[METS].sum().reset_index()

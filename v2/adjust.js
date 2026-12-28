@@ -442,10 +442,10 @@
   }
   // ── 요일별 배분 ─────────────────────────────────────────────────────
   // Claude 나 담당자가 정한 '하루 평균 금액'을 매체별 요일 가중치로 나눈다. 가중치 배열은 [월 … 일], 합 100
-  const WEEKS = 12, WSRC = ['거래액확대', '신규고객확대', '신규고객확대-실적구분'], wdOf = n => (C.dow(n) + 6) % 7;
+  const WEEKS = 8, WSRC = ['거래액확대', '신규고객확대', '신규고객확대-실적구분'], wdOf = n => (C.dow(n) + 6) % 7;
   // 로우로 계산하지 못한 매체에만 쓰는 값
   const WEIGHTS = { 카카오: [12.00, 13.94, 15.22, 14.48, 14.20, 13.41, 16.76], 네이버: [11.23, 14.45, 14.05, 13.03, 13.46, 15.52, 18.25], 인스타그램: [14.08, 10.92, 12.49, 15.09, 15.71, 13.70, 18.01] };
-  // rows = [{n, media, cost, rev}] → 가중치 = √(광고비 비중 × ROAS 비중). start 가 있는 주의 월요일 앞 12주(월~일이 다 찬 주만, last = 로우 마지막 날)
+  // rows = [{n, media, cost, rev}] → 가중치 = √(광고비 비중 × ROAS 비중). start 가 있는 주의 월요일 앞 WEEKS 주(월~일이 다 찬 주만, last = 로우 마지막 날)
   function weightsOf(rows, start, last = Infinity, first = -Infinity) {
     let to = start - wdOf(start) - 1; while (to > last) to -= 7;
     let from = to - 7 * WEEKS + 1; while (from < first && from < to) from += 7;      // 앞뒤로 덜 찬 주는 뺀다
@@ -647,6 +647,17 @@
     return { ...g, roas: g.roas || auto(months.포탈), SNS: { ...s, roas: s.roas || auto(months.SNS) } };
   }
   const monthEnd = n => { const d = C.iso(n), y = +d.slice(0, 4), m = +d.slice(5, 7); return C.dnum(d.slice(0, 8) + '01') + C.monthDays(y, m) - 1; };
+  // 목표 파일의 그 주 포탈 · SNS 목표 → 하루 평균. 주는 일요일과 월말에서 끊긴다. 없으면 null
+  function weekTarget(tg, day) {
+    const n = C.dnum(day), out = { by: {}, spend: 0 };
+    for (const g of GROUPS) {
+      const l = ((((tg || {}).weekly_media || {})[g.key] || {})[day.slice(0, 7)] || []).filter(r => r[1] > 0).map(r => [C.dnum(r[0]), r[1]]), w = l.find(([a]) => a <= n && n <= a + (7 - C.dow(a)) % 7);
+      if (w) { out.from = w[0]; out.by[g.key] = w[1]; out.spend += w[1]; }
+    }
+    if (!out.spend) return null;
+    out.to = Math.min(monthEnd(out.from), out.from + (7 - C.dow(out.from)) % 7); out.days = out.to - out.from + 1; out.day = out.spend / out.days;
+    return out;
+  }
   // 평일 공휴일(대체공휴일 · 근로자의 날 포함). 임시공휴일과 회사 휴무는 없으니 화면에서 마지막 날을 고친다
   const OFF = new Set(`2026-09-24 2026-09-25 2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 2027-07-19 2027-08-16
     2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27 2028-01-26 2028-01-27 2028-01-28 2028-03-01
@@ -1089,7 +1100,7 @@
     if (tg.size) { L.push('', '## 그룹별 타겟팅 (미디어믹스 기준. 타겟 제안은 이 내용과 겹치지 않게)', 'id|타겟팅|최적화'); for (const [k, ids] of tg) L.push(`${ids.join(' ')}|${k}`); }
     const ads = run.filter(r => r.ads.length > 1 && r.state === 'run');
     if (ads.length) { L.push('', '## 소재별 최근 7일 (그룹마다 광고비 큰 순 4개. 신규고객확대는 가입이 나온 소재를 모두 넣음)', 'id|소재|광고비|총결제ROAS|CTR|가입|가입CPA|첫구매|집행일수'); for (const r of ads) for (const a of r.ads.filter((a, i) => i < 4 || (r.src === '신규고객확대' && a.join > 0))) L.push([r.id, a.name, won(a.cost), pc(a.roas), a.ctr == null ? '-' : a.ctr.toFixed(2) + '%', won(a.join), won(a.jcpa), won(a.fp), a.days].join('|')); }
-    L.push('', '## 기획전별 지면 운영', '켜짐 = 운영 중, 꺼짐 = 시트에 있으나 OFF, 미운영 = 시트에 없음. ROAS(총결제)는 최근 92일 누적.', `비용출처|기획전|이름|${PLACES.map(p => p.join(' ').trim()).join('|')}`);
+    L.push('', '## 기획전별 지면 운영', '켜짐 = 운영 중, 꺼짐 = 시트에 있으나 OFF, 미운영 = 시트에 없음. ROAS(총결제)는 최근 두 달 누적.', `비용출처|기획전|이름|${PLACES.map(p => p.join(' ').trim()).join('|')}`);
     for (const g of placements(T, o.similar)) L.push([g.src, g.pno, g.name, ...g.cells.map(c => `${{ run: '켜짐', wait: '예정', off: '꺼짐', none: '미운영' }[c.st]}${c.cost > 0 ? ` ROAS ${pc(c.roas)}(${won(c.cost)}원)` : ''}${c.like.length ? ` 비슷한 기획전: ${c.like.map(x => `${x.name} ${pc(x.roas)}(${won(x.cost)}원, ~${x.last})`).join(', ')}` : ''}`)].join('|'));
     const hs = history(T);
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 총결제ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
@@ -1394,7 +1405,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);

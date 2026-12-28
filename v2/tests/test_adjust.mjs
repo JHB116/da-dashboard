@@ -656,3 +656,9 @@ test('월이 바뀌는 주: 기간은 월말에서 끊고, 다음 달 날짜는 
   assert.equal(pot(T).avail, Math.floor((T.months.포탈.rest + T.months.SNS.rest) / 4 - T.months.포탈.chsDay));
   assert.match(A.prompt(T), /1\/1\(금\)부터는 다음 달 예산으로 따로 조정하므로 이번 답은 12\/31\(목\)까지만/); assert.doesNotMatch(A.prompt(J), /다음 달 예산으로/);
 });
+test('그 주 목표의 하루 평균: 포탈 + SNS만, 월말에서 끊긴 주는 그 일수로 나눈다', () => {
+  const tg = { weekly_media: { 포탈: { '2026-12': [['2026-12-21', 700000, 1], ['2026-12-28', 400000, 1]], '2027-01': [['2027-01-01', 300000, 1], ['2027-01-04', 700000, 1]] }, SNS: { '2026-12': [['2026-12-28', 100000, 1]] }, 버즈빌: { '2026-12': [['2026-12-28', 900000, 1]] } } };
+  const w = A.weekTarget(tg, '2026-12-30'); assert.deepEqual([C.iso(w.from), C.iso(w.to), w.days, w.spend, w.day], ['2026-12-28', '2026-12-31', 4, 500000, 125000]);
+  assert.equal(A.weekTarget(tg, '2026-12-27').day, 100000); assert.equal(A.weekTarget(tg, '2027-01-02').day, 100000); assert.equal(A.weekTarget(tg, '2027-01-12'), null); assert.equal(A.weekTarget({}, '2026-12-30'), null);
+  const m = C.mergeTargets({ monthly: { TOTAL: { '2026-12': { spend: 1, rev: 1 } } } }, { monthly: { TOTAL: { '2026-12': { spend: 1, rev: 1 } } }, ...tg }, true); assert.equal(A.weekTarget(m, '2026-12-30').day, 125000);
+});
