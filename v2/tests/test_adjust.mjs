@@ -359,7 +359,6 @@ test('행마다 오늘 예상 ROAS = 당일 거래액 ÷ (오늘 세팅 × 조�
   assert.deepEqual([x.cost, x.trev, Math.round(x.roas), x.live, x.how], [16895, 200000, 1184, true, 'hour']); assert.deepEqual([g(T, 'K03').cost, g(T, 'K03').roas, g(T, 'K03').live], [33790, 0, false]);
   assert.equal(g(T, 'N03'), null); assert.equal(g(T, 'K05'), null);                  // 꺼진 그룹 · 아직 시작하지 않은 그룹
   assert.equal(g(build({ today: { ...d, hour: 6 } }), 'K01').cost, 8447.5);
-  const S = build({ today: { ...d, spend: { 카카오: 180000 } } }), k = S.scope.filter(r => r.media === '카카오').map(r => A.todayOf(S, r)).filter(Boolean); assert.ok(Math.abs(k.reduce((a, o) => a + o.cost, 0) - 180000) < 1); assert.equal(k[0].how, 'spend');
   const R = build({ today: { ...d, text: text.replace('총결제거래액', '총결제거래액\t광고비') + '\t40,000' } }); assert.deepEqual([g(R, 'K01').cost, g(R, 'K01').roas, g(R, 'K01').how], [40000, 500, 'real']);
 });
 
@@ -425,12 +424,10 @@ test('요약: ROAS 기준 · 규칙 순서 · 소재별 가입', () => {
   const p = A.prompt(build()); assert.match(p, /총결제ROAS7일/); assert.match(p, /## 판단 원칙\n- 실적은 금주 누적/); assert.match(p, /id\|소재\|광고비\|총결제ROAS\|CTR\|가입\|가입CPA\|첫구매\|집행일수/);
 });
 
-test('당일 표에 광고비 열이 없으면 매체 합계를 적어 계산한다', () => {
-  const text = 'AF코드\t지표_순결제거래액\nAF0\t55,000', a = build({ ...MONTH, today: { date: '2026-12-22', hour: 14, text } }), b = build({ ...MONTH, today: { date: '2026-12-22', hour: 14, text, spend: { 카카오: 200000 } } });
-  assert.equal(a.now.spend.카카오, undefined); assert.match(A.prompt(a), /카카오: 당일 광고비를 받지 못했다/);
-  const s = b.now.spend.카카오; assert.equal(s.cost, 200000); assert.ok(s.set > 0 && s.pool > 0 && s.pool < 200000);      // e영업 몫은 뺀 금액
-  assert.match(A.prompt(b), /카카오: 지금까지 광고비 200,000원/); assert.match(A.prompt(b), /네이버: 당일 광고비를 받지 못했다/);
-  const f = A.forecast(b, r => r.cur).find(x => x.name === '카카오'); assert.ok(Math.abs(f.sofar.cost - s.pool) < 1);
+test('당일 표에 광고비 열이 없으면 추정만 하고, 예전에 적어 둔 매체 광고비는 쓰지 않는다', () => {
+  const text = 'AF코드\t지표_순결제거래액\nAF0\t55,000', d = { date: '2026-12-22', hour: 14, text }, a = build({ ...MONTH, today: d }), b = build({ ...MONTH, today: { ...d, spend: { 카카오: 200000 } } });
+  assert.match(A.prompt(a), /카카오: 당일 광고비를 받지 못했다/); assert.equal(A.prompt(b), A.prompt(a));
+  assert.equal(A.forecast(b, r => r.cur).find(x => x.name === '카카오').sofar.cost, null);
 });
 
 test('ROAS는 총결제 기준: 로우 · 월 목표 · 당일 순결제 거래액을 같은 기준으로 맞춘다', () => {

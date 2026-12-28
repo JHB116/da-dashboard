@@ -587,11 +587,6 @@
     const toTotal = k => conv[k] || 1;
     let now = null, nowErr = '';
     if (opt.today && opt.today.text && C.dnum(opt.today.date) === D) { try { now = readToday(opt.today, X, scope, toTotal); } catch (e) { nowErr = e.message; } }
-    // 표에 광고비 열이 없으면 매체 화면의 합계를 받아 그날 세팅 비율로 나눈다
-    if (now && !now.hasCost) for (const m of MEDIA) {
-      const v = +((opt.today.spend || {})[m]) || 0, b = r => planOn(sheet, r, D) * (burnF[m] || 1), rs = scope.filter(r => r.media === m), base = sum(rs, b), set = sum(rs, r => planOn(sheet, r, D));
-      if (v > 0 && base > 0) now.spend[m] = { cost: v, rate: v / base, set, pool: v * sum(rs.filter(r => POOL.includes(r.src)), b) / base, trev: now.all[m].trev };
-    }
     const F = { X, sheet, D, now, burnF };
     const used = (r, n) => (now && n === D ? dayEnd(F, r, planOn(sheet, r, n)).cost : planOn(sheet, r, n));      // 당일 실적이 있으면 세팅 대신 마감 예상
     // 총액이 정해진 묶음 = 비용출처 × 기획전번호. A열 값의 합이 그 기획전에 받은 총액
@@ -936,22 +931,22 @@
     const sofar = {}; for (const m of MEDIA) sofar[m] = total(X2, collect(X2, k => k[0] === m && POOL.includes(k[2])), D, D);
     const lack = [['tpay', '총결제고객수(주문고객수)'], ['fp', '첫구매고객수']].filter(([k]) => c.m[k] == null).map(x => x[1]);      // 가입은 당일 파일에 원래 없어 알리지 않는다
     const none = rows.filter(({ v }) => !mediaOf(v.md) || !srcOf(v.src)), fresh = none.filter(x => x.isNew), trevOf = x => (x.m.trev != null ? x.m.trev : (x.m.nrev || 0) * toTotal(mediaOf(x.v.md))), hour = td.hour > 0 && td.hour <= 24 ? +td.hour : 24;
-    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, named, need: [...need], booked: booked.size, none: { n: none.length, trev: sum(none, trevOf), fresh: fresh.length, freshTrev: sum(fresh, trevOf), list: fresh.sort((a, b) => trevOf(b) - trevOf(a)).slice(0, 30).map(x => `${x.v.af || '코드 없음'} · ${x.v.afn || '이름 없음'} · 거래액 ${won(trevOf(x))}원`) } };
+    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, linked: cl.filter(r => r.idx.length).length, named, need: [...need], booked: booked.size, none: { n: none.length, trev: sum(none, trevOf), fresh: fresh.length, freshTrev: sum(fresh, trevOf), list: fresh.sort((a, b) => trevOf(b) - trevOf(a)).slice(0, 30).map(x => `${x.v.af || '코드 없음'} · ${x.v.afn || '이름 없음'} · 거래액 ${won(trevOf(x))}원`) } };
   }
   // 그날 마감 예상: 앞으로 쓸 돈(세팅 × 평소 소진율 − 지금까지 쓴 돈)은 최근 7일 ROAS 로 번다고 본다. 광고비 열이 없으면 시각 비율만큼 쓴 것으로 본다
   function dayEnd(F, r, set) {
     const base = set * (F.burnF[r.media] || 1), w = F.now ? r.now : null;
     if (!F.now) return { cost: base, trev: base * r.rev, so: 0 };
-    const so = F.now.hasCost ? (w ? w.cost : 0) : base * (F.now.spend[r.media] ? F.now.spend[r.media].rate : shareAt(F.now.hour)), cost = Math.max(so, base);
+    const so = F.now.hasCost ? (w ? w.cost : 0) : base * shareAt(F.now.hour), cost = Math.max(so, base);
     return { cost, trev: (w ? w.trev : 0) + (cost - so) * r.rev, so };
   }
   // 행마다 오늘 예상 ROAS = 지금까지의 총결제거래액 ÷ 지금까지 쓴 돈. 쓴 돈은 오늘 돌고 있는 세팅 금액 × 조회 시각까지의 소진 비중(HOURS) (조정안의 새 금액은 섞지 않는다)
-  // 당일 표에 광고비 열이 있으면 그 값, 매체별 광고비를 직접 넣었으면 세팅 비율로 나눈 값. 당일 실적이 없으면 null
+  // 당일 표에 광고비 열이 있으면 그 값. 당일 실적이 없으면 null
   function todayOf(T, r) {
     if (!T.now) return null;
-    const set = r.offAny ? 0 : planOn(T.sheet, r, T.D), sp = T.now.spend[r.media];
-    const cost = T.now.hasCost ? (r.now ? r.now.cost : 0) : sp ? set * (T.F.burnF[r.media] || 1) * sp.rate : set * shareAt(T.now.hour), trev = r.now ? r.now.trev : 0;
-    return cost > 0 ? { cost, trev, roas: trev / cost * 100, live: !!r.now, how: T.now.hasCost ? 'real' : sp ? 'spend' : 'hour', set } : null;
+    const set = r.offAny ? 0 : planOn(T.sheet, r, T.D);
+    const cost = T.now.hasCost ? (r.now ? r.now.cost : 0) : set * shareAt(T.now.hour), trev = r.now ? r.now.trev : 0;
+    return cost > 0 ? { cost, trev, roas: trev / cost * 100, live: !!r.now, how: T.now.hasCost ? 'real' : 'hour', set } : null;
   }
   // 이번 주 예상 ROAS = (이번 주 로우 + 당일 실적) 거래액 ÷ 광고비. 순결제는 총결제에 DA 평균 순결제 비중을 곱한다
   const NET = 0.65;
@@ -981,7 +976,7 @@
         const d = Z();
         for (const r of rs) plus(d, n === D ? dayEnd(F, r, setOn(r, n)) : { cost: setOn(r, n) * F.burnF[m], trev: setOn(r, n) * F.burnF[m] * r.rev });
         if (n >= apply) for (const x of ideas) { const a = avgOf(T.avg, x.media, x.product, x.src), c = x.v * F.burnF[m]; plus(d, { cost: c, trev: c * (a && a.k28.roas || 0) / 100 }); }
-        if (n === D && T.now) { const q = T.now.sofar[m], one = sum(rs, r => (r.now ? r.now.cost : 0)), rev = sum(rs, r => (r.now ? r.now.trev : 0)); plus(d, { cost: T.now.hasCost ? q.cost - one : 0, trev: q.trev - rev }); sofar = { cost: T.now.hasCost ? q.cost : T.now.spend[m] ? T.now.spend[m].pool : null, trev: q.trev }; }      // 시트 행과 잇지 못한 실적도 합계에는 넣는다
+        if (n === D && T.now) { const q = T.now.sofar[m], one = sum(rs, r => (r.now ? r.now.cost : 0)), rev = sum(rs, r => (r.now ? r.now.trev : 0)); plus(d, { cost: T.now.hasCost ? q.cost - one : 0, trev: q.trev - rev }); sofar = { cost: T.now.hasCost ? q.cost : null, trev: q.trev }; }      // 시트 행과 잇지 못한 실적도 합계에는 넣는다
         if (n === D) plus(today, d); if (n <= end) plus(week, d); if (n <= me) plus(month, d);
       }
       return { name: name || m, media: m, sofar, today, week, month };
@@ -1125,7 +1120,7 @@
     const fs = forecast(T, r => r.cur), all = fs.filter(x => x.total), addUp = k => (all.every(x => x[k]) ? { cost: all.every(x => x[k].cost != null) ? sum(all, x => x[k].cost) : null, trev: sum(all, x => x[k].trev) } : null);
     if (all.length > 1) fs.push({ name: '전체 합산', sofar: addUp('sofar'), today: addUp('today'), week: addUp('week'), month: addUp('month'), target: addUp('target') });
     for (const x of fs) L.push([x.name, ...(T.now ? [fc(x.sofar)] : []), fc(x.today), fc(x.week), fc(x.month), x.target ? `${won(x.target.cost)}/${won(x.target.trev)}` : '-'].join('|'));
-    if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 금주 누적과 합친 판정ROAS로 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => { const s = T.now.spend[m]; return s ? `- ${m}: 지금까지 광고비 ${won(s.cost)}원(오늘 세팅 ${won(s.set)}원 중, 남은 금액 ${won(Math.max(0, s.set - s.cost))}원), 총결제거래액 ${won(s.trev)}원, 당일 총결제ROAS ${pc(r100(s.trev, s.cost))}. e영업 포함 매체 전체` : `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`; })), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}총결제고객수|가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), ...['tpay', 'join', 'fp'].map(k => (T.now.cols.includes(k) ? won(r.now[k]) : '-'))].join('|')); }
+    if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 금주 누적과 합친 판정ROAS로 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`)), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}총결제고객수|가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), ...['tpay', 'join', 'fp'].map(k => (T.now.cols.includes(k) ? won(r.now[k]) : '-'))].join('|')); }
     const dt = run.filter(r => r.dated); if (dt.length) L.push('', '## 날짜별 금액이나 종료일이 정해진 행', '적지 않으면 아래 금액 그대로 쓴다. 바꾸려면 days에 날짜별로 적는다. 아래에 없는 날은 집행하지 않는다.', ...dt.map(r => `${r.id}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`));
     const wait = T.scope.filter(r => r.state === 'wait');
     if (wait.length) { L.push('', '집행 예정(금액은 이미 떼어 둠)'); for (const r of wait) L.push(`${r.id}|${r.media} ${r.product}|${r.src}|${r.pno}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`); }
