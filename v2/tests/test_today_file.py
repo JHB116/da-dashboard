@@ -85,3 +85,17 @@ def test_today_saves_csv(tmp_path, capsys):
     assert tf.decode((tmp_path / '당일실적.csv').read_bytes()).startswith(HEAD + row) and 'AF코드 1개' in capsys.readouterr().out
     assert tf.today(tmp_path, CFG, lambda c: HEAD, show=False) == 1
     assert 'DK1' in (tmp_path / '당일실적.csv').read_text(encoding='utf-8-sig')      # 빈 결과로 덮지 않는다
+
+
+def test_watch_hourly_and_retry():
+    now, calls = [0.0], []
+
+    def run(show):
+        calls.append((now[0], show))
+        return 1 if len(calls) == 2 else 0
+
+    def sleep(s):
+        now[0] += s
+    assert tf.watch(run, sleep, lambda: now[0], rounds=3) == 0
+    assert calls == [(0, True), (3600, False), (4200, False)]      # 두 번째 실패 → 10분 뒤
+    assert tf.watch(lambda show: 1, sleep, lambda: now[0]) == 1

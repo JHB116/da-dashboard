@@ -1,5 +1,5 @@
 @echo off
-rem DA dashboard v2 - get today's results from Tableau (needs make_tableau.bat once). Double-click, then drag the csv onto the dashboard.
+rem DA dashboard v2 - get today's results from Tableau (needs make_tableau.bat once). Double-click and keep this window open: it downloads again every hour.
 setlocal
 set "HERE=%~dp0"
 rem If this .bat was moved out of the v2 folder, look for v2 in the folders next to it

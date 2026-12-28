@@ -21,6 +21,7 @@ from pathlib import Path
 from budget_sheet import SheetError
 
 LOCAL = os.name == 'nt'      # 배포 서버(리눅스)에는 사용자의 다운로드 폴더가 없다
+EVERY, RETRY = 3600, 600      # 당일 실적을 새로 받는 간격(초) · 실패했을 때
 WAIT, MARGIN, MAX = 75, 10, 20_000_000      # 화면은 90초까지 기다린다
 
 
@@ -143,13 +144,31 @@ def today(folder=None, cfg=None, get=None, show=True):
     path = Path(folder or Path(__file__).resolve().parent / 'backup') / '당일실적.csv'
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('\n'.join([text.splitlines()[0], *rows]) + '\n', encoding='utf-8-sig')
+        tmp = path.with_suffix('.tmp')      # 대시보드가 쓰다 만 파일을 읽지 않게 다 쓴 뒤 바꾼다
+        tmp.write_text('\n'.join([text.splitlines()[0], *rows]) + '\n', encoding='utf-8-sig')
+        tmp.replace(path)
     except OSError:
         print(f'\n[실패] {path} 를 저장하지 못했습니다. 엑셀에서 열려 있으면 닫고 다시 해 주세요.')
         return 1
-    print(f"\n[성공] {time.strftime('%m/%d %H:%M')} 기준 AF코드 {len({x.split(',', 1)[0] for x in rows})}개를 받았습니다.\n{path}\n대시보드의 캠페인 조정 화면에 이 파일을 끌어다 놓아 주세요.")
+    print(f"\n[성공] {time.strftime('%m/%d %H:%M')} 기준 AF코드 {len({x.split(',', 1)[0] for x in rows})}개를 받았습니다.\n{path}\n대시보드의 캠페인 조정 화면에 이 파일을 끌어다 놓거나, 한 번 연결해 두면 알아서 읽습니다.")
     if show and LOCAL:
         subprocess.Popen(f'explorer /select,"{path}"')
+    return 0
+
+
+def watch(run=today, sleep=time.sleep, clock=time.time, rounds=None):
+    """창을 켜 둔 동안 한 시간마다 새로 받는다. 실패하면 10분 뒤 다시. PC 가 잠들었다 깨면 바로 받는다"""
+    first = True
+    while rounds is None or rounds > 0:
+        bad = run(show=first)
+        if first and bad:
+            return bad      # 처음부터 안 되면 이유를 보여 주고 끝낸다
+        first, gap = False, RETRY if bad else EVERY
+        end = clock() + gap
+        print(f"\n다음 받기: {time.strftime('%H:%M', time.localtime(end))} · 이 창을 켜 두면 한 시간마다 새로 받습니다. 그만하려면 창을 닫으세요.\n", flush=True)
+        while clock() < end:
+            sleep(min(30, max(0.01, end - clock())))
+        rounds = None if rounds is None else rounds - 1
     return 0
 
 
@@ -208,4 +227,4 @@ def fetch(folder=None, wait=WAIT, step=0.5):
 
 
 if __name__ == '__main__':
-    sys.exit(today() if sys.argv[1:] == ['today'] else setup())
+    sys.exit(watch() if sys.argv[1:] == ['today'] else setup())
