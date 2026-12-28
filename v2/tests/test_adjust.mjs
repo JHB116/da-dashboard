@@ -404,7 +404,7 @@ test('대행사 코멘트: Claude가 고른 행으로 바꾼다', () => {
 test('e영업 정산 차감 행은 쓴 돈에서 빼지 않는다', () => {
   const base = build(), w = F.raw(), i = w.f.d.findIndex((d, j) => d === w.dates.indexOf('2026-12-18') && /e영업/i.test(w.dims.src[w.f.src[j]]) && w.f.cost[j] > 0), add = (cost, rest) => { for (const k in w.f) w.f[k].push(k in { imp: 1, clk: 1, uv: 1, join: 1, npay: 1, tpay: 1, nrev: 1, trev: 1, fp: 1 } ? rest : k === 'cost' ? cost : w.f[k][i]); w.n++; };
   assert.ok(i >= 0); add(-500000, 0); const T = build({ X: A.indexRaw(C.prepare(w)) });
-  assert.deepEqual(T.scope.map(r => r.t7.cost), base.scope.map(r => r.t7.cost)); assert.deepEqual([T.X.back.n, T.X.back.cost], [1, 500000]); assert.ok(T.alerts.some(a => a.title === '정산 차감 행 제외')); assert.equal(w.f.cost.at(-1), -500000);
+  assert.deepEqual(T.scope.map(r => r.t7.cost), base.scope.map(r => r.t7.cost)); assert.deepEqual([T.X.back.n, T.X.back.cost], [1, 500000]); assert.ok(!T.alerts.some(a => /정산 차감/.test(a.title))); assert.equal(w.f.cost.at(-1), -500000);
   assert.match(A.prompt(T), /정산 차감/); assert.ok(!/정산 차감/.test(A.prompt(base)));
 });
 
@@ -515,13 +515,11 @@ test('설정을 바꾼 날은 소진율을 계산하지 않는다', () => {
   assert.match(A.prompt(T), /\nK01\|카카오 디스플레이\|.*\|판단 제외\|/);
   const L = build({ logs: [{ date: '2026-12-21', items: [{ key: row(build(), 'K03').key, status: 'ok' }] }] }); assert.ok(row(L, 'K03').burnX); assert.ok(!row(L, 'K04').burnX);
 });
-test('총예산: 보상 청구액을 더하고, 여러 주 합산 한도가 있으면 그 기간으로 본다', () => {
+test('총예산: 이번 주 보상 청구액을 더하고, 예전에 저장한 여러 주 합산 한도는 쓰지 않는다', () => {
   const key = 'e영업|900003', cap = capx => build({ capx }).caps.find(c => c.key === key);
   const a = cap({ claim: { [`2026-12-21|${key}`]: 50000, [`2026-12-14|${key}`]: 7000 } }); assert.deepEqual([a.total, a.spent, a.claim, a.rest], [970000, 180000, 50000, 840000]);
-  const per = { [key]: { from: '2026-12-14', to: '2026-12-27', total: 3000000 } }, b = cap({ per, claim: { [`2026-12-21|${key}`]: 50000, [`2026-12-14|${key}`]: 7000 } });
-  assert.deepEqual([b.total, b.spent, b.claim, b.rest], [3000000, 180000 * 8, 57000, 3000000 - 1440000 + 57000]);
-  assert.equal(cap({ per: { [key]: { ...per[key], to: '2026-12-20' } } }).total, 970000);      // 지난 기간
-  const p = A.prompt(build({ capx: { per } })); assert.match(p, /12\/14\(월\)~12\/27\(일\) 합계 3,000,000원 이내\. 주별 한도는 없다/); assert.match(p, /쓴 돈\|보상 청구액\|남은 돈/);
+  const per = { [key]: { from: '2026-12-14', to: '2026-12-27', total: 3000000 } }; assert.equal(cap({ per }).total, 970000);
+  const p = A.prompt(build({ capx: { per } })); assert.doesNotMatch(p, /주별 한도는 없다/); assert.match(p, /쓴 돈\|보상 청구액\|남은 돈/);
 });
 test('톡채널검색 첫구매: 이달 쓴 돈과 하루 한도에 넣는다', () => {
   const o = { budget: {}, target: { spend: 14000000, rev: 70000000 } }, base = build(o), w = F.raw(); w.dims.pr.push('톡채널검색'); const pr = w.dims.pr.length - 1, md = w.dims.md.indexOf('카카오'), src = w.dims.src.indexOf('신규고객확대');
