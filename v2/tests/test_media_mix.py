@@ -54,6 +54,14 @@ def test_reads_rows_near_apply_day():
     assert got['names'] == [{'grp': '골프(ADID)', 'text': '1년 골프 구매'}, {'grp': '자사(ADID)', 'text': '6개월 전체 구매자'}]
 
 
+def test_wide_reads_every_period_and_hidden_tabs():
+    got = mm.fetch(LINK, '2026-12-22', wide=True, transport=lambda u, t: book())
+    assert [r['pno'] for r in got['rows']] == ['900001', '900002', '900003', '900004', '900005', '1']
+    assert got['rows'][3]['from'] == '2025-12-21'
+    a = dict(got['rows'][0], text='고치기 전')
+    assert mm._key(a) == mm._key(got['rows'][0])      # 보관본과 견줄 때 타겟 글은 보지 않는다
+
+
 def test_errors_and_link():
     wb = openpyxl.Workbook()
     b = io.BytesIO()

@@ -486,18 +486,21 @@
     const days = k => [...new Set([...((B && B[k]) || []), ...(A[k] || [])])].sort();
     return { dups: rows('dups'), shift: rows('shift'), checked: days('checked'), checkedShift: days('checkedShift') };
   }
-  // AF코드 섹션 — 새 쪽 날짜가 이기고, 전체 마지막 날 기준 최근 AF_DAYS 일만 남긴다
-  const AF_DAYS = 92;
+  // AF코드 섹션 — 새 쪽 날짜가 이기고, 마지막 날이 든 달 · 그 전월과 전년의 같은 두 달만 남긴다 (build_data.py af_keep 과 같다)
+  const ymN = d => +d.slice(0, 4) * 12 + +d.slice(5, 7), AF_MONTHS = [0, 1, 12, 13];
+  const afKeep = (d, last) => AF_MONTHS.includes(ymN(last) - ymN(d));
+  const pickDates = (S, keep) => mergeSec(S, { dates: [], dims: {}, f: { d: [] } }, S.dates.map(keep), []);
+  // 최근 두 달만 — 캠페인 조정이 쓴다(누적에 작년 실적이 섞이지 않게)
+  const afRecent = (S, last) => pickDates(S, d => ymN(last) - ymN(d) <= 1);
   function mergeAf(B, A, lastDate) {
     if (!B && !A) return null;
-    const cut = dnum(lastDate) - AF_DAYS;
+    const ok = d => afKeep(d, lastDate);
     if (!B || !A) {
       const S = A || B;
-      if (!S.dates.length || dnum(S.dates[0]) > cut) return S;
-      return mergeSec(S, { dates: [], dims: {}, f: { d: [] } }, S.dates.map(d => dnum(d) > cut), []);
+      return S.dates.every(ok) ? S : pickDates(S, ok);
     }
     const ad = new Set(A.dates);
-    return mergeSec(B, A, B.dates.map(d => !ad.has(d) && dnum(d) > cut), A.dates.map(d => dnum(d) > cut));
+    return mergeSec(B, A, B.dates.map(d => !ad.has(d) && ok(d)), A.dates.map(ok));
   }
   // 두 섹션을 날짜 단위로 합친다 (keepB · keepA = 날짜 인덱스별로 그 쪽 행을 남길지)
   function mergeSec(B, A, keepB, keepA) {
@@ -567,7 +570,7 @@
     BASE, METRIC_LIST, METRIC, SUMMARY, DETAIL, COST_BUCKETS, EVENTS, WD,
     normCost, bucketValues, div, pct, dnum, iso, dow, monthDays, weekInfo,
     goalYear, mergeTargets, weeklyMedia, prepare, nameMatcher, rowTest, daily, emptySeries, periods, curIdx, compareIdx, rangeIdx, cmpLabel, cmpName, sumIdx, value,
-    mergeBackup, mergeAf, mergeQuality, tree, children, keyWhere, periodTarget, rangeTarget, sumTargets, fmtNum, fmt, unit, scaled, signed, additive,
+    mergeBackup, mergeAf, afRecent, mergeSec, mergeQuality, tree, children, keyWhere, periodTarget, rangeTarget, sumTargets, fmtNum, fmt, unit, scaled, signed, additive,
   };
   root.DaCalc = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

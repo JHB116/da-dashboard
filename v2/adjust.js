@@ -388,6 +388,52 @@
     return rows.filter(r => r.tgt).length;
   }
 
+  // 드릴다운의 최적화 · 타겟팅 단계: 로우 행마다 미디어믹스 행을 찾아 값을 붙인다 → {opt: {vals, f}, tgt: {vals, f}, hit}
+  // 매체 · 상품 · 기획전번호가 같은 행 가운데 비용출처 → 타겟 표기(ADID/관심사) → 그룹 · 캠페인 이름 → 집행 기간 순으로 좁힌다. 그래도 값이 여럿이면 '또는'으로 함께 적는다
+  // 로우 날짜가 믹스 기간 밖이면 MIX_GAP 일 안의 가장 가까운 기간을 쓴다. 번호가 없는 행은 이름이 맞을 때만 잇는다
+  const MIX_NONE = '(미디어믹스에 없음)', MIX_BLANK = '(미디어믹스에 안 적힘)', MIX_GAP = 60;
+  function mixDims(ds, mix) {
+    const D = k => ds.dims[k] || [''], at = (k, i) => (ds.dims[k] ? ds.f[k][i] : 0), put = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+    const by = new Map(), loose = new Map();
+    for (const x of (mix && mix.rows) || []) {
+      const m = mediaOf(x.media); if (!m || !x.from || !x.to) continue;
+      const o = { opt: x.opt || '', tgt: x.text || '', m, p: productOf(m, x.product), s: srcOf(x.src), no: pnoOf(x.pno), t: tgOf(x.grp), g: igCore(x.grp), c: igCore(x.camp), tag: igTag({ sub: x.camp, grp: x.grp }), a: C.dnum(x.from), b: C.dnum(x.to) };
+      put(by, `${m}|${o.no}`, o); put(loose, m, o);
+    }
+    const mdv = D('md').map(mediaOf), prv = D('pr'), srcv = D('src').map(srcOf), pnov = D('pno').map(pnoOf);
+    // 한 묶음(이름이 모두 같은 로우)의 후보 — 날짜는 아직 보지 않는다
+    function cands(i) {
+      const m = mdv[at('md', i)], nm = ['afn', 'sub', 'camp'].map(k => D(k)[at(k, i)] || ''), s = srcv[at('src', i)]; if (!s) return [];
+      const p = productOf(m, prv[at('pr', i)]) || productOf(m, D('md')[at('md', i)]) || (m === IG ? productOf(m, nm.join(' ')) : null); if (!p && m !== IG) return [];
+      const no = pnov[at('pno', i)] || ((/(?:^|\D)(1\d{5})(?!\d)/.exec([...nm, D('bp')[at('bp', i)]].join('|')) || [])[1] || ''), tg = nm.map(tgOf).find(Boolean) || '';
+      const all = sq(nm.join('|')).toLowerCase().replace(/[_\-·]/g, ''), tagAll = igSame(all), len = g => (g.length > 1 && all.includes(g) ? g.length : 0);
+      const fit = l => l.filter(x => (m === IG || x.p === p) && (!x.t || !tg || x.t === tg));
+      let l = no ? fit(by.get(`${m}|${no}`) || []) : [];
+      const same = l.filter(x => x.s === s); l = same.length ? same : l.filter(x => x.s === 'e영업' || x.s === '브랜드비용');      // 시트는 e영업인데 로우가 거래액확대로 적힌 경우만 비용출처가 달라도 잇는다
+      if (!l.length) l = fit(loose.get(m) || []).filter(x => x.s === s && (!no || !x.no) && Math.max(len(x.g), len(x.c)) >= 4);
+      return l.map(x => ({ x, n: len(x.g) * 2 + len(x.c) + (x.tag.length > 1 && tagAll.includes(x.tag) ? 3 : 0) + (m === IG && p && x.p === p ? 0.5 : 0) }));
+    }
+    const near = (x, n) => (n < x.a ? x.a - n + 0.5 : n > x.b ? n - x.b : 0);      // 거리가 같으면 앞선 기간
+    function pick(l, n, k) {
+      l = l.filter(o => near(o.x, n) <= MIX_GAP); if (!l.length) return MIX_NONE;
+      const top = Math.max(...l.map(o => o.n)); l = l.filter(o => o.n === top && o.x[k]);      // 그룹을 먼저 정한다. 빈칸이라고 옆 그룹의 값을 쓰지 않는다
+      if (!l.length) return MIX_BLANK;
+      const d = Math.min(...l.map(o => near(o.x, n)));
+      return [...new Set(l.filter(o => near(o.x, n) === d).map(o => o.x[k]))].sort().join(' 또는 ');
+    }
+    const mk = () => { const vals = [MIX_NONE], ix = new Map([[MIX_NONE, 0]]); return { vals, f: new Int32Array(ds.n), id: v => { let j = ix.get(v); if (j === undefined) { ix.set(v, j = vals.length); vals.push(v); } return j; } }; };
+    const opt = mk(), tgt = mk(), hit = new Uint8Array(ds.n), memo = new Map(), keys = ['md', 'pr', 'src', 'pno', 'sub', 'camp', 'afn', 'bp'].filter(k => ds.dims[k]);
+    if (by.size) for (let i = 0; i < ds.n; i++) {
+      if (!mdv[at('md', i)]) continue;
+      let k = ''; for (const q of keys) k += ds.f[q][i] + '|';
+      let g = memo.get(k); if (!g) memo.set(k, g = { l: cands(i), d: new Map() });
+      if (!g.l.length) continue;
+      const n = ds.dn[ds.f.d[i]]; let r = g.d.get(n); if (!r) g.d.set(n, r = [opt.id(pick(g.l, n, 'opt')), tgt.id(pick(g.l, n, 'tgt'))]);
+      opt.f[i] = r[0]; tgt.f[i] = r[1]; hit[i] = r[0] || r[1] ? 1 : 0;
+    }
+    return { opt: { vals: opt.vals, f: opt.f }, tgt: { vals: tgt.vals, f: tgt.f }, hit };
+  }
+
   // 톡채널검색 첫구매에 하루 드는 돈: 시트에 행이 있으면 세팅 금액, 없으면 최근 7일 평균
   function channelSearch(X, sheet, y, apply) {
     const l = X.chs || [], rs = sheet.rows.filter(r => !r.scope && r.media === '카카오' && !['e영업', '브랜드비용'].includes(r.src) && /채널검색/.test(sq([r.product, r.sub, r.grp].join(' '))));
@@ -396,10 +442,10 @@
   }
   // ── 요일별 배분 ─────────────────────────────────────────────────────
   // Claude 나 담당자가 정한 '하루 평균 금액'을 매체별 요일 가중치로 나눈다. 가중치 배열은 [월 … 일], 합 100
-  const WEEKS = 12, WSRC = ['거래액확대', '신규고객확대', '신규고객확대-실적구분'], wdOf = n => (C.dow(n) + 6) % 7;
+  const WEEKS = 8, WSRC = ['거래액확대', '신규고객확대', '신규고객확대-실적구분'], wdOf = n => (C.dow(n) + 6) % 7;
   // 로우로 계산하지 못한 매체에만 쓰는 값
   const WEIGHTS = { 카카오: [12.00, 13.94, 15.22, 14.48, 14.20, 13.41, 16.76], 네이버: [11.23, 14.45, 14.05, 13.03, 13.46, 15.52, 18.25], 인스타그램: [14.08, 10.92, 12.49, 15.09, 15.71, 13.70, 18.01] };
-  // rows = [{n, media, cost, rev}] → 가중치 = √(광고비 비중 × ROAS 비중). start 가 있는 주의 월요일 앞 12주(월~일이 다 찬 주만, last = 로우 마지막 날)
+  // rows = [{n, media, cost, rev}] → 가중치 = √(광고비 비중 × ROAS 비중). start 가 있는 주의 월요일 앞 WEEKS 주(월~일이 다 찬 주만, last = 로우 마지막 날)
   function weightsOf(rows, start, last = Infinity, first = -Infinity) {
     let to = start - wdOf(start) - 1; while (to > last) to -= 7;
     let from = to - 7 * WEEKS + 1; while (from < first && from < to) from += 7;      // 앞뒤로 덜 찬 주는 뺀다
@@ -1054,7 +1100,7 @@
     if (tg.size) { L.push('', '## 그룹별 타겟팅 (미디어믹스 기준. 타겟 제안은 이 내용과 겹치지 않게)', 'id|타겟팅|최적화'); for (const [k, ids] of tg) L.push(`${ids.join(' ')}|${k}`); }
     const ads = run.filter(r => r.ads.length > 1 && r.state === 'run');
     if (ads.length) { L.push('', '## 소재별 최근 7일 (그룹마다 광고비 큰 순 4개. 신규고객확대는 가입이 나온 소재를 모두 넣음)', 'id|소재|광고비|총결제ROAS|CTR|가입|가입CPA|첫구매|집행일수'); for (const r of ads) for (const a of r.ads.filter((a, i) => i < 4 || (r.src === '신규고객확대' && a.join > 0))) L.push([r.id, a.name, won(a.cost), pc(a.roas), a.ctr == null ? '-' : a.ctr.toFixed(2) + '%', won(a.join), won(a.jcpa), won(a.fp), a.days].join('|')); }
-    L.push('', '## 기획전별 지면 운영', '켜짐 = 운영 중, 꺼짐 = 시트에 있으나 OFF, 미운영 = 시트에 없음. ROAS(총결제)는 최근 92일 누적.', `비용출처|기획전|이름|${PLACES.map(p => p.join(' ').trim()).join('|')}`);
+    L.push('', '## 기획전별 지면 운영', '켜짐 = 운영 중, 꺼짐 = 시트에 있으나 OFF, 미운영 = 시트에 없음. ROAS(총결제)는 최근 두 달 누적.', `비용출처|기획전|이름|${PLACES.map(p => p.join(' ').trim()).join('|')}`);
     for (const g of placements(T, o.similar)) L.push([g.src, g.pno, g.name, ...g.cells.map(c => `${{ run: '켜짐', wait: '예정', off: '꺼짐', none: '미운영' }[c.st]}${c.cost > 0 ? ` ROAS ${pc(c.roas)}(${won(c.cost)}원)` : ''}${c.like.length ? ` 비슷한 기획전: ${c.like.map(x => `${x.name} ${pc(x.roas)}(${won(x.cost)}원, ~${x.last})`).join(', ')}` : ''}`)].join('|'));
     const hs = history(T);
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 총결제ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
@@ -1359,7 +1405,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);

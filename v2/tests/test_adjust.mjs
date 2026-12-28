@@ -245,6 +245,26 @@ test('타겟팅: 같은 기획전 · 그룹 → 같은 이름 그룹 → 네임�
   assert.match(A.prompt(T), /그룹별 타겟팅[^#]*K03[^|]*\|이번주\|전환_구매/); assert.ok(!A.prompt(build()).includes('그룹별 타겟팅'));
   assert.equal(A.mergeStore({ mix: { ts: 1 } }, { mix: { ts: 2 } }).mix.ts, 2);
 });
+test('드릴다운 최적화 · 타겟팅: 로우 행에 기획전 · 타겟 표기 · 기간으로 잇고 합계는 그대로다', () => {
+  const x = o => ({ src: '거래액확대', media: '카카오', product: '비즈보드', pno: '900001', camp: '', grp: '가을여성(ADID)', text: '', opt: '전환_구매', from: '2026-12-14', to: '2026-12-20', ...o });
+  const ds = C.prepare(F.raw()), mix = { rows: [x({ text: '지난주' }), x({ text: '이번주', opt: '클릭', from: '2026-12-21', to: '2026-12-27' }), x({ grp: '가을여성(관심사)', text: '관심사 타겟' }),
+    x({ product: '디스플레이', src: '신규고객확대', grp: '가을여성(관심사)', text: '연령 30' }), x({ product: '디스플레이', src: 'E영업', pno: '900003', camp: '패밀리세일(여성)', grp: '브랜드여성(ADID)', text: '여성 구매' }), x({ product: '디스플레이', src: 'E영업', pno: '900003', camp: '패밀리세일(ACC)', grp: '브랜드ACC(ADID)', text: '' }),
+    x({ media: '네이버', product: '홈피드', pno: '900002', grp: 'A', text: '나' }), x({ media: '네이버', product: '홈피드', pno: '900002', grp: 'B', text: '가' }), x({ media: '인스타', product: '카탈로그', pno: '-', camp: '브랜드가_카탈로그', grp: '브랜드가_카탈로그', text: '방문자' })] };
+  const r = A.mixDims(ds, mix), nm = (k, i) => ds.dims[k][ds.f[k][i]];
+  const at = (day, f) => { for (let i = 0; i < ds.n; i++) if (ds.dates[ds.f.d[i]] === day && f(i)) return [r.opt.vals[r.opt.f[i]], r.tgt.vals[r.tgt.f[i]]]; };
+  const by = (pr, sub, src = '거래액확대', afn = '') => i => nm('pr', i) === pr && nm('sub', i) === sub && nm('src', i) === src && nm('afn', i).includes(afn);
+  assert.deepEqual(at('2026-12-20', by('비즈보드', '가을여성페스타')), ['전환_구매', '지난주']); assert.deepEqual(at('2026-12-21', by('비즈보드', '가을여성페스타')), ['클릭', '이번주']);
+  assert.equal(at('2026-12-10', by('비즈보드', '가을여성페스타'))[1], '지난주');                    // 기간 밖은 가장 가까운 기간
+  assert.equal(at('2026-12-20', by('모먼트', '가을여성페스타', '신규고객확대'))[1], '연령 30'); assert.equal(at('2026-12-20', by('모먼트', '가을여성페스타'))[1], '(미디어믹스에 없음)');      // 비용출처가 다른 행은 붙이지 않는다
+  assert.equal(at('2026-12-20', by('모먼트', '패밀리세일(여성)', 'E영업/광고주직접정산'))[1], '여성 구매');
+  assert.equal(at('2026-12-20', by('홈피드', '골프연합전'))[1], '가 또는 나'); assert.equal(at('2026-12-20', by('전환', '브랜드가_카탈로그'))[1], '방문자');
+  assert.equal(at('2026-12-20', by('비즈보드', '골프연합전'))[1], '(미디어믹스에 없음)');
+  const d2 = { ...ds, dims: { ...ds.dims, mtgt: r.tgt.vals }, f: { ...ds.f, mtgt: r.tgt.f } }, t = C.tree(d2, {}, ['mtgt'], [ds.dates.map((_, i) => i)]);
+  assert.equal(C.children(t, '', 0).reduce((s, n) => s + n.s[0].cost, 0), t.total[0].cost);
+  assert.deepEqual(A.mixDims(ds, null).tgt.vals, ['(미디어믹스에 없음)']);
+  // 같은 기획전에서 타겟이 안 적힌 그룹(ACC)에 옆 그룹(여성)의 타겟을 붙이지 않는다
+  assert.equal(at('2026-12-20', by('모먼트', '패밀리세일(ACC)', 'E영업/광고주직접정산'))[1], '(미디어믹스에 안 적힘)');
+});
 test('전체 지표 합계는 기간별 광고비와 맞는다', () => {
   const T = build(), r = T.scope.find(x => x.id === 'K03');
   assert.equal(A.sums(T, r.idx, 'd1').cost, r.t1.cost); assert.equal(A.sums(T, r.idx, 'd7').cost, r.t7.cost); assert.equal(A.sums(T, r.idx, 'p7').cost, r.p7.cost); assert.equal(A.sums(T, r.idx, 'all').imp, r.all.imp);
