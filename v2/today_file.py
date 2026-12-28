@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""태블로 당일 실적 CSV (run_dashboard.bat 로 연 PC 에서만 — 태블로는 사내망에서만 열린다)
+r"""태블로 당일 실적 CSV (★run_dashboard.bat 로 연 PC 에서만 — 태블로는 사내망에서만 열린다)
 
 1) 개인용 액세스 토큰이 있으면(★make_tableau.bat) 태블로 REST API 로 바로 받는다.
    토큰은 함께 저장한 주소로만 보낸다(화면이 넘긴 주소는 쓰지 않는다).
@@ -113,7 +113,7 @@ def setup():
         print(f'\n[실패] {e}\n저장하지 않았습니다.')
         return 1
     save(cfg)
-    print(f"\n[성공] {max(0, len(text.splitlines()) - 1)}줄을 받았습니다. 열: {text.splitlines()[0] if text else ''}\n저장했습니다. 대시보드가 열려 있으면 닫고 run_dashboard.bat 로 다시 열어 주세요.")
+    print(f"\n[성공] {max(0, len(text.splitlines()) - 1)}줄을 받았습니다. 열: {text.splitlines()[0] if text else ''}\n저장했습니다. 대시보드가 열려 있으면 닫고 ★run_dashboard.bat 로 다시 열어 주세요.")
     return 0
 
 
@@ -159,7 +159,7 @@ def newest(folder, since):
 def fetch(folder=None, wait=WAIT, step=0.5):
     if folder is None:
         if not LOCAL:
-            raise SheetError('run_dashboard.bat로 연 대시보드에서만 자동으로 읽습니다. 받은 CSV 파일을 이 화면에 끌어다 놓아 주세요')
+            raise SheetError('★run_dashboard.bat로 연 대시보드에서만 자동으로 읽습니다. 받은 CSV 파일을 이 화면에 끌어다 놓아 주세요')
         folder = downloads()
     since, end = time.time() - MARGIN, time.monotonic() + wait
     while True:

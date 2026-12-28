@@ -609,7 +609,7 @@ async function mergeAndStore(add) {
 }
 // 목표 엑셀을 바로 넣기 — 서버(app.py)가 읽어 목표 숫자만 돌려준다
 async function readTargets(file) {
-  if (!window.DA_SHEET) throw new Error('엑셀을 바로 읽는 것은 배포된 대시보드나 run_dashboard.bat로 열었을 때 됩니다. ★make_targets.bat로 만든 .json.gz 파일을 넣어 주세요');
+  if (!window.DA_SHEET) throw new Error('엑셀을 바로 읽는 것은 배포된 대시보드나 ★run_dashboard.bat로 열었을 때 됩니다. ★make_targets.bat로 만든 .json.gz 파일을 넣어 주세요');
   if (/판매/.test(file.name)) throw new Error('판매 리스트 엑셀은 ★make_sales.bat로 백업을 만들어 넣어 주세요');
   if (file.size > 5e6) throw new Error('목표 파일이 아닙니다. 로우 엑셀은 ★make_backup.bat로 백업을 만들어 넣어 주세요');
   const b = new Uint8Array(await file.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 8192) t += String.fromCharCode(...b.subarray(i, i + 8192));
@@ -1541,7 +1541,7 @@ function mixBar(ds, filt, idx) {
   const x = [];
   if (m && m.rows && m.rows.length) { const l = m.rows.map(r => r.from).sort(), e = m.rows.map(r => r.to).sort(); x.push(`최적화 · 타겟팅은 미디어믹스(${l[0]} ~ ${e[e.length - 1]})에서 매체 · 상품 · 기획전번호 · 그룹 이름으로 이었습니다${a > 0 ? ` · 이 기간 광고비의 ${Math.round(b / a * 100)}%가 이어짐` : ''}`); }
   if (mixBusy) x.push('미디어믹스를 받는 중…');
-  else if (!m && !net) x.push('최적화 · 타겟팅은 배포된 대시보드나 run_dashboard.bat로 열었을 때 미디어믹스에서 받아옵니다');
+  else if (!m && !net) x.push('최적화 · 타겟팅은 배포된 대시보드나 ★run_dashboard.bat로 열었을 때 미디어믹스에서 받아옵니다');
   const ask = net && !adHasMix();
   return `<p class="hint" style="margin:6px 0 0">${x.map(esc).join(' · ')}${mixErr ? ` <span class="neg">${esc(mixErr)}</span>` : ''}${net && !ask && !mixBusy ? ' <button class="lnk" type="button" id="drMixGet">미디어믹스 다시 받기</button>' : ''}</p>${ask ? '<input type="text" id="drMix" style="width:100%;margin-top:6px" aria-label="미디어믹스 링크" placeholder="미디어믹스 링크를 한 번만 붙여넣으세요. 캠페인 조정 화면과 함께 씁니다">' : ''}`;
 }
@@ -2118,14 +2118,14 @@ function adInputs(T, d) {
   if (d.sheet) a += `<p style="margin:0 0 4px">${d.tab ? `구글 시트 <b>${esc(d.tab)}</b> 탭` : '붙여넣은 시트'}${d.got ? ` · ${hm(d.got)} 받음` : ''}${T ? ` · ${T.rows.length}행 중 조정 대상 ${T.scope.length}행` : ''}</p>`;
   if (adBusy) a += '<p class="hint">구글 시트에서 받는 중…</p>'; if (adNet) a += `<p class="neg" style="margin:2px 0">${esc(adNet)}</p>`;
   if (net && !link) a += `<input type="text" id="adLink" style="width:100%" aria-label="예산시트 링크" placeholder="예산시트 링크를 한 번만 붙여넣으세요"><p class="hint">다음부터는 적용일에 맞는 주차 탭을 자동으로 받아옵니다. 링크는 이 브라우저와 백업 파일에만 저장됩니다.</p>`;
-  if (!net) a += '<p class="hint">자동으로 받아오기는 배포된 대시보드나 run_dashboard.bat로 열었을 때 됩니다.</p>';
+  if (!net) a += '<p class="hint">자동으로 받아오기는 배포된 대시보드나 ★run_dashboard.bat로 열었을 때 됩니다.</p>';
   a += `<div class="bar2">${net && link ? `<button class="btn" data-ad="fetch"${adBusy ? ' disabled' : ''}>다시 받기</button>${adLink() ? '<button class="lnk" data-ad="link">링크 바꾸기</button>' : ''}` : ''}${adPaste ? '<button class="lnk" data-ad="nopaste">그만두기</button>' : '<button class="lnk" data-ad="paste">직접 붙여넣기</button>'}</div>${adPaste || (!net && !d.sheet) ? pasteBox : ''}</div>`;
   let c = '<div><span class="ad-l">타겟팅 (미디어믹스)</span>';
   if (AD.mix) c += `<p style="margin:0 0 4px">${hm(AD.mix.ts)} 받음${T ? ` · 조정 대상 ${T.scope.length}행 중 ${T.tgtN}행에 붙임` : ''}</p>`;
   if (adMixBusy) c += '<p class="hint">구글 시트에서 받는 중…</p>'; if (adMixErr) c += `<p class="neg" style="margin:2px 0">${esc(adMixErr)}</p>`;
   if (net && !adHasMix()) c += '<input type="text" id="adMix" style="width:100%" aria-label="미디어믹스 링크" placeholder="미디어믹스 링크를 한 번만 붙여넣으세요"><p class="hint">다음부터는 자동으로 받아 캠페인 행마다 타겟팅을 붙입니다.</p>';
   if (net && adHasMix()) c += `<div class="bar2"><button class="btn" data-ad="mixget"${adMixBusy ? ' disabled' : ''}>다시 받기</button>${adMixLink() ? '<button class="lnk" data-ad="mixlink">링크 바꾸기</button>' : ''}</div>`;
-  if (!net && !AD.mix) c += '<p class="hint">배포된 대시보드나 run_dashboard.bat로 열면 받아올 수 있습니다.</p>';
+  if (!net && !AD.mix) c += '<p class="hint">배포된 대시보드나 ★run_dashboard.bat로 열면 받아올 수 있습니다.</p>';
   c += '</div>';
   const day = adNowDay(), n = (AD.days[day] || {}).now, N = T && T.now;
   const tabBtn = `<button class="btn" data-ad="tabget"${adTabBusy ? ' disabled' : ''}>${adTabBusy ? '받는 중…' : n ? '태블로에서 다시 받기' : '태블로에서 받기'}</button>`;
@@ -2329,7 +2329,7 @@ document.addEventListener('click', async e => {
     case 'tablink': adTabErr = ''; AD.mode = { ...(AD.mode || {}), tabLink: '', ts: Date.now() }; await adSave(); render(true); return;
     case 'tgfile': $id('adTgF').click(); return;
     case 'tgfile2': $id('adTgF2').click(); return;
-    case 'gomix': { const x = $id('adMix'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } else toast('배포된 대시보드나 run_dashboard.bat로 열면 미디어믹스를 받아올 수 있습니다'); return; }
+    case 'gomix': { const x = $id('adMix'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } else toast('배포된 대시보드나 ★run_dashboard.bat로 열면 미디어믹스를 받아올 수 있습니다'); return; }
     case 'mixget': adMixFetch(); return;
     case 'mixlink': adMixErr = ''; AD.mode = { ...(AD.mode || {}), mixLink: '', ts: Date.now() }; await adSave(); render(true); return;
     case 'nopaste': adPaste = false; render(true); return;
