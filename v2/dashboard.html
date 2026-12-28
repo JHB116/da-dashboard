@@ -2504,8 +2504,8 @@ async function adCodeFetch() {
 function adCodeAuto() { const w = adCodeWant().join(','); if (!w || !adHasCode() || adCodeBusy || adCodeTried === w) return; adCodeTried = w; setTimeout(adCodeFetch, 0); }
 function adCodeBox(N) {
   if (!adHasCode()) return `<input type="text" id="adCode" style="width:100%;margin-top:6px" aria-label="AF코드 시트 링크" placeholder="AF코드 시트 링크를 한 번만 붙여넣으세요"><p class="hint">'사용_DA' 탭을 연 상태의 주소를 넣으면, 로우에 아직 없는 새 AF코드의 매체 · 비용출처 · 기획전을 그 시트에서 찾습니다.${N && N.need.length ? ` 지금 ${N.need.length}개가 해당합니다.` : ''}</p>`;
-  const miss = N ? N.need.filter(c => !Object.hasOwn((AD.codes || {}).map || {}, c)) : [];
-  return `<div class="bar2"><span class="hint">${adCodeBusy ? 'AF코드 시트에서 찾는 중…' : N && N.need.length ? `로우에 없는 AF코드 ${N.need.length}개${miss.length ? ` · <span title="${esc(miss.slice(0, 30).join(', '))}">시트에서 못 찾은 코드 ${miss.length}개</span>` : ' 모두 AF코드 시트에 있음'}` : 'AF코드 시트 연결됨'}</span>${N && N.need.length ? `<button class="btn" data-ad="codeget"${adCodeBusy ? ' disabled' : ''}>AF코드 다시 찾기</button>` : ''}${adCodeLink() ? '<button class="lnk" data-ad="codelink">AF코드 시트 링크 바꾸기</button>' : ''}</div>${adCodeErr ? `<p class="neg" style="margin:2px 0">${esc(adCodeErr)}</p>` : ''}`;
+  const asked = !!AD.codes && !adCodeErr, miss = N && asked ? N.need.filter(c => !Object.hasOwn(AD.codes.map || {}, c)) : [];
+  return `<div class="bar2"><span class="hint">${adCodeBusy ? 'AF코드 시트에서 찾는 중…' : N && N.need.length ? `로우에 없는 AF코드 ${N.need.length}개${miss.length ? ` · <span title="${esc(miss.slice(0, 30).join(', '))}">시트에서 못 찾은 코드 ${miss.length}개</span>` : asked ? ' 모두 AF코드 시트에 있음' : ''}` : 'AF코드 시트 연결됨'}</span>${N && N.need.length ? `<button class="btn" data-ad="codeget"${adCodeBusy ? ' disabled' : ''}>AF코드 다시 찾기</button>` : ''}${adCodeLink() ? '<button class="lnk" data-ad="codelink">AF코드 시트 링크 바꾸기</button>' : ''}</div>${adCodeErr ? `<p class="neg" style="margin:2px 0">${esc(adCodeErr)}</p>` : ''}`;
 }
 let drReady = false;      // 서버 연결은 화면을 그린 뒤에 알게 된다 — 처음 한 번만 다시 그린다
 // 적용일마다 화면을 처음 열 때 한 번 자동으로 받는다. 이미 Claude 답을 넣었으면 건드리지 않는다
