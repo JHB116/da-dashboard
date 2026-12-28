@@ -390,7 +390,6 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
 .go-b .tk{position:absolute;top:1px;width:2px;height:15px;margin-left:-1px;background:#1F2937}
 .go-f{border-top:1px solid var(--grid);padding-top:7px;font-size:12px;color:#64748B;line-height:1.65}.go-f b{color:var(--ink)}
 .go-lg{display:flex;flex-wrap:wrap;gap:4px 15px;align-items:center;margin:9px 2px 0}.go-lg span{display:inline-flex;align-items:center;gap:6px}.go-lg i{display:inline-block;width:14px;height:6px;border-radius:2px}
-#goalTbl thead tr:nth-child(2) th{text-align:right}#goalTbl th.gh{text-align:center}#goalTbl tr.now td{background:#F0F7FF}#goalTbl tr.tot td{font-weight:700;background:#F8FAFC}#goalTbl tr.fut td{color:#94A3B8}
 @media(max-width:900px){.go .go-g{grid-template-columns:1fr}}
 .sa-now{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
 .sa-now .card{padding:12px 14px}
@@ -525,7 +524,7 @@ const CHART_KEYS = CHART_GROUPS.flatMap(([, ks]) => ks);
 const CORE = ['cost', 'nrev', 'roas', 'trev', 'troas', 'join', 'jcpa', 'fp', 'fcpa', 'nbr', 'ncpa'];
 const STORE_KEY = 'da-dashboard-v2';
 const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', range: { month: 13, week: 8, day: 7 }, bucket: 'TOTAL',
-  unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, goalOpen: true, goalTbl: false, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
+  unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, goalOpen: true, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
   drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' },
   sales: { vs: 'base', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, q: '', c2: '', div: 'c1', div2: 'st', dn: 5, dall: false, dopen: false, cv: 'c', cm: 'g', cs: 'v', call: false, heat: false },
   bench: { base: 'ex', basis: 'n', met: 'rev', view: 'yoy', tview: 'split', tmet: 'fprt', ttype: '합계', tscale: 'own' }, sv: 9 };
@@ -1420,19 +1419,12 @@ function goalHTML(y) {
   if (!open) return h + '</section>';
   const foot = G.live ? [`${dd(G.asof)}까지 목표(${gAmt(Y.td.nrev)}) 대비 거래액 <b>${gP(gPc(Y.x.nrev, Y.td.nrev))}</b> · 광고비 <b>${gP(gPc(Y.x.cost, Y.td.cost))}</b>`, fcTxt(Y.fc, Y.t, '연말'), G.left > 0 && G.need ? `남은 ${G.left}일 하루 거래액 <b>${gAmt(G.need.nrev)}</b> 필요 · 최근 28일 하루 평균 ${gAmt(G.avg28 && G.avg28.nrev)}` : ''].filter(Boolean).join('<br>') : '';
   h += `<div class="go">${card('연간 누계', `1/1~${dd(G.asof)} · ${G.el}일`, { ...Y, year: true }, foot)}</div>
-    <div class="go-lg hint"><span><i style="background:#1E6FC9"></i>실적</span>${G.live ? '<span><i style="background:#A9CBF0"></i>연말 예상</span>' : ''}<span><i style="background:#1F2937;width:2px;height:12px"></i>목표</span><button class="btn" type="button" data-goaltg="goalTbl" aria-expanded="${!!S.goalTbl}">월별 달성률 ${S.goalTbl ? '접기' : '펼치기'}</button><button class="btn" type="button" data-goaledit="${goalEdit === y ? 0 : y}">연간 목표 수정</button></div>`;
+    <div class="go-lg hint"><span><i style="background:#1E6FC9"></i>실적</span>${G.live ? '<span><i style="background:#A9CBF0"></i>연말 예상</span>' : ''}<span><i style="background:#1F2937;width:2px;height:12px"></i>목표</span><button class="btn" type="button" data-goaledit="${goalEdit === y ? 0 : y}">연간 목표 수정</button></div>`;
   if (goalEdit === y) h += `<div class="card" id="goalForm" style="margin-top:10px;padding:12px 14px"><div style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end">${[['rev', '연간 거래액(순결제, 원)', FX.rev], ['spend', '연간 광고비(원)', FX.spend], ['roas', '연간 ROAS(%)', FX.roas]].map(([k, n, v]) => `<label class="hint" style="display:grid;gap:4px">${n}<input class="in" id="goal_${k}" inputmode="decimal" style="width:180px;padding:7px 9px;border:1px solid var(--line,#CBD5E1);border-radius:7px;font:inherit;color:var(--ink)" value="${v > 0 ? C.fmtNum(v, k === 'roas' && v % 1 ? 1 : 0) : ''}"></label>`).join('')}<button class="btn pri" type="button" data-goalsave="${y}">${y}년 목표 저장</button><button class="btn" type="button" data-goaledit="0">취소</button></div><p class="hint" style="margin:8px 0 0">월 목표 파일을 새로 넣어도 그대로 유지됩니다. 비우면 월 목표 합을 씁니다. 다른 PC에는 '백업 내려받기' 파일로 옮깁니다.</p></div>`;
   if (G.missing.length && !(FX.rev > 0 && FX.spend > 0)) h += `<p class="hint neg" style="margin:6px 2px 0">목표 파일에 ${G.missing.map(k => +k.slice(5) + '월').join(' · ')} 목표가 없어, 연간 목표는 나머지 달만 더한 값입니다.</p>`;
-  if (S.goalTbl) {
-    const mo = WON() ? v => (v == null ? '–' : C.fmtNum(v)) : v => (v == null ? '–' : C.fmtNum(v / 1e6, 1)), u = WON() ? '원' : '백만원';
-    const td = (t, v, c = '') => `<td${c ? ` class="${c}"` : ''} data-csv="${v == null || !isFinite(v) ? '' : +v.toFixed(2)}">${t}</td>`;
-    const ach = (v, good) => td(v == null ? '–' : `<b class="${good ? (v >= 100 ? 'pos' : 'neg') : ''}">${gP(v)}</b>`, v);
-    const row = (n, cls, x, t, cum) => { const X = x || {}, T = t || {}; return `<tr class="${cls}"><td data-csv="${esc(n)}">${esc(n)}</td>${td(mo(T.nrev), T.nrev, 'bl')}${td(mo(X.nrev), X.nrev)}${ach(gPc(X.nrev, T.nrev), true)}${td(mo(T.cost), T.cost, 'bl')}${td(mo(X.cost), X.cost)}${ach(gPc(X.cost, T.cost))}${td(gRoas(t) == null ? '–' : C.fmtNum(gRoas(t)) + '%', gRoas(t), 'bl')}${td(gRoas(x) == null ? '–' : C.fmtNum(gRoas(x)) + '%', gRoas(x))}${ach(gPc(gRoas(x), gRoas(t)), true)}${td(gP(cum), cum, 'bl')}</tr>`; };
-    let cum = 0; const body = G.months.map(m => { if (m.x) cum += m.x.nrev; return row(`${m.m}월${m.state === '진행 중' ? ` (${dd(m.b)}까지)` : ''}`, m.state === '진행 중' ? 'now' : m.state === '예정' ? 'fut' : '', m.x, m.t, m.x ? gPc(cum, Y.t.nrev) : null); }).join('');
-    h += `<div class="card tbl-wrap" style="margin-top:10px"><table class="grid" id="goalTbl"><thead><tr class="h1"><th rowspan="2">월</th><th colspan="3" class="gh">거래액(순결제)</th><th colspan="3" class="gh">광고비</th><th colspan="3" class="gh">ROAS</th><th rowspan="2" class="bl"><b>연간 목표 진척</b>누적 거래액</th></tr><tr>${['목표', '실적', '달성률'].map((t, i) => `<th><b>${t}</b>${i < 2 ? u : ''}</th>`).join('')}${['목표', '실적', '소진율'].map((t, i) => `<th><b>${t}</b>${i < 2 ? u : ''}</th>`).join('')}<th><b>목표</b></th><th><b>실적</b></th><th><b>달성률</b></th></tr></thead><tbody>${body}${row(G.live ? '연간(누계 / 연간 목표)' : '연간', 'tot', Y.x, Y.t, gPc(Y.x.nrev, Y.t.nrev))}</tbody></table></div>
-      <p style="margin:6px 0 0"><button class="btn" data-csv-for="goalTbl" data-name="DA_연간KPI_${y}">CSV</button></p>`;
-  }
-  return h + `<p class="hint" style="margin:6px 2px 0">${G.fixed ? `연간 목표: ${[FX.rev > 0 ? '거래액' : '', FX.spend > 0 ? '광고비' : '', FX.roas > 0 ? 'ROAS' : ''].filter(Boolean).join(' · ')}는 고정한 값${FX.rev > 0 && FX.spend > 0 ? '' : ', 비운 항목은 월 목표 합'}.${(FX.rev > 0 || FX.spend > 0) && G.plan ? ` 월 목표를 모두 더하면 거래액 ${gAmt(G.plan.nrev)} · 광고비 ${gAmt(G.plan.cost)}이라 고정한 연간 목표와 다를 수 있으며, ${dd(G.asof)}까지 목표는 월 목표의 월별 비중으로 나눴습니다.` : ''}` : '연간 목표 = 목표 파일의 월 목표 합.'} 월별 달성률의 진행 중인 달은 마지막 데이터 날짜까지의 목표와 견줍니다(실적 요약표와 같은 기준).${G.live ? ` 예상 = 지금까지 실적 + 남은 날의 전년 같은 요일 실적 × ${G.byMonth ? `${G.month.m}월` : '최근 28일'} 전년비${G.noPrev ? '(전년 자료가 없으면 최근 28일 평균)' : ''}이며, 앞으로 바뀔 예산은 반영하지 않습니다.` : ''}</p></section>`;
+  const fcNote = !G.live ? '' : `연말 예상 = 지금까지 실적 + ${G.noPrev ? '(최근 28일 하루 평균 × 남은 날)' : `(남은 날의 전년 같은 요일 실적 × ${G.byMonth ? '이번 달' : '최근 28일'} 전년비)`}`;
+  const note = [FX.rev > 0 && FX.spend > 0 ? '' : '고정하지 않은 연간 목표 = 월 목표 합', fcNote].filter(Boolean).join(' · ');
+  return h + (note ? `<p class="hint" style="margin:6px 2px 0">${note}</p>` : '') + '</section>';
 }
 function renderSummary(main) {
   const c = ctx(), { s, ps, sh, at } = c;
