@@ -253,6 +253,12 @@ details.memo summary .hint{font-weight:400;margin-left:6px}
 .grid.dr tbody td.selc{background-color:var(--sel)!important}
 .grid.dr tbody td.roas{color:#5b21b6;font-weight:700}   /* ROAS(순결제) — 배경은 다른 칸과 같게, 글자만 보라 · 굵게 */
 .grid.dr thead th.roas b{color:#5b21b6}
+/* 옆으로 펼치기 — 단계마다 열 하나 */
+.grid.dr.side .dm{text-align:left}
+.grid.dr.side .nm{max-width:240px}
+.grid.dr.side tbody td.rep .nm{color:#7b8494}
+.grid.dr.side tbody tr.top:not(:nth-child(2)) td{border-top:1px solid #94a3b8}
+.grid.dr.side tbody tr.subt td{background:#edeff2!important;font-weight:700}
 .grid.dr th.pno,.grid.dr td.pno{text-align:left;color:#374151;padding-left:6px;font-variant-numeric:tabular-nums}
 .grid tr.sel td{background-color:#EFF6FF!important}
 .grid tr.etc td{color:#64748B}
@@ -525,7 +531,7 @@ const CORE = ['cost', 'nrev', 'roas', 'trev', 'troas', 'join', 'jcpa', 'fp', 'fc
 const STORE_KEY = 'da-dashboard-v2';
 const DEF = { page: 'summary', grain: 'month', mode: 'sum', cmp: 'yoy', at: '', range: { month: 13, week: 8, day: 7 }, bucket: 'TOTAL',
   unit: 'm', filt: {}, names: {}, filtOpen: false, cols: 'core', showCmp: true, grpOpen: [], cu: null, prevY: false, goalOpen: true, mdK: 'cost', bkK: 'cost', bpK: 'cost', yrOff: [], hideRows: {},
-  drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', pq: '', span: 'all', r0: '', r1: '' },
+  drill: { dims: ['src', 'ch', 'md', 'pr', 'camp'], exp: 'all', tg: [], sel: '', q: '', impOnly: true, cmp: false, sort: 'roas', cols: 'core', lay: 'down', subt: false, pq: '', span: 'all', r0: '', r1: '' },
   sales: { vs: 'base', scope: 'all', by: 'prod', merge: true, st: '', cat: '', sort: 'g', top: 100, q: '', c2: '', div: 'c1', div2: 'st', dn: 5, dall: false, dopen: false, cv: 'c', cm: 'g', cs: 'v', call: false, heat: false },
   bench: { base: 'ex', basis: 'n', met: 'rev', view: 'yoy', tview: 'split', tmet: 'fprt', ttype: '합계', tscale: 'own' }, sv: 9 };
 let S = load();
@@ -1625,10 +1631,12 @@ function renderDrill(main) {
       <label class="field" title="노출이 없는(집행되지 않은) 항목을 숨깁니다 — 기존 대시보드와 같은 기준. 노출 없이 비용 · 매출만 있는 서비스비용 같은 항목도 숨겨지니 합계와 맞춰 볼 때는 끄세요"><input type="checkbox" id="drImp"${D.impOnly ? ' checked' : ''}> 노출수 0 초과만 보기</label>
       <label class="field" title="각 칸 아래에 비교 기간 대비 증감 — 비교 기준은 위쪽 조작 줄에서"><input type="checkbox" id="drCmp"${D.cmp ? ' checked' : ''}> 비교 표시</label>
       <div class="seg" role="group" aria-label="지표 묶음"><button data-dcols="core" aria-pressed="${D.cols !== 'all'}">핵심 지표</button><button data-dcols="all" aria-pressed="${D.cols === 'all'}">전체 지표</button></div>
+      <span class="field">펼치기 <span class="seg" role="group" aria-label="단계를 펼치는 방향"><button data-dlay="down" aria-pressed="${D.lay !== 'side'}" title="아래 단계를 다음 행에 들여써서 보여 줍니다">아래로</button><button data-dlay="side" aria-pressed="${D.lay === 'side'}" title="단계마다 열을 하나씩 두고 한 줄에 이어서 보여 줍니다">옆으로</button></span></span>
+      ${D.lay === 'side' ? `<label class="field" title="묶음마다 아래에 소계 행을 넣습니다"><input type="checkbox" id="drSubt"${D.subt ? ' checked' : ''}> 소계</label>` : ''}
       <button class="lnk" id="drExp" type="button">${D.exp === 'all' && !D.tg.length ? '모두 접기' : '모두 펼치기'}</button>
       <button class="btn" data-csv-for="drTbl" data-name="DA_드릴다운_${esc(at.key)}">CSV</button>
     </div>${notes.length ? `<p class="hint" style="margin:6px 0 0">${notes.map(esc).join(' · ')}</p>` : ''}${useMix ? mixBar(ds, filt, cur) : ''}</div></section>
-    <section><div class="card tbl-wrap"><table class="grid dr" id="drTbl" data-ht="dr"></table></div><p class="hint" style="margin:6px 2px 0">${cmpOk ? `칸 아래 = ${cmpL} · 캠페인 · 하위캠페인 · 기획전번호 · AF코드 · 최적화 · 타겟팅 단계는 매년 바뀌어 증감을 달지 않습니다 · ` : ''}▸ ▾ 로 접고 펴기 · 숫자 칸 드래그 = 합계</p></section>
+    <section><div class="card tbl-wrap"><table class="grid dr${D.lay === 'side' ? ' side' : ''}" id="drTbl" data-ht="dr"></table></div><p class="hint" style="margin:6px 2px 0">${cmpOk ? `칸 아래 = ${cmpL} · 캠페인 · 하위캠페인 · 기획전번호 · AF코드 · 최적화 · 타겟팅 단계는 매년 바뀌어 증감을 달지 않습니다 · ` : ''}▸ ▾ 로 접고 펴기 · 숫자 칸 드래그 = 합계</p></section>
     <section id="drSelSec"></section>`);
   const v = (m, sm, yr) => vy(m, sm, yr);
   const cellRow = (n, dim) => ms.map(m => {
@@ -1658,7 +1666,21 @@ function renderDrill(main) {
   const pnoName = ix => ix >= 0 && ds.dims.pno ? String(ds.dims.pno[ix] || '').replace(/\.0$/, '') : '';
   // 숨긴 행 열쇠 = 단계 이름 + 값 이름들 (번호는 데이터를 합치면 바뀌어 쓰지 않는다)
   const rkOf = key => { const v = key.split('|'); return [D.dims.slice(0, v.length).join('>'), ...v.map((ix, L) => ds.dims[D.dims[L]][+ix] ?? '')].join(RK_SEP); };
+  const flat = D.lay === 'side', nd = flat ? D.dims.length : 1;      // nd = 단계 이름 열 수
   let body = '', rows = 0, cut = 0;
+  // 옆으로 펼치기 — 단계마다 열 하나, 가장 아래까지 펼친 항목만 한 줄. 윗줄과 같은 이름은 흐리게, 접는 버튼은 묶음의 첫 줄에만
+  let prev = [];
+  const flatRow = (n, sub, pno) => {
+    const ix = n.key.split('|'), ks = ix.map((_, i) => ix.slice(0, i + 1).join('|')), last = ks.length - 1, top = prev[0] !== ks[0];
+    const h = D.dims.map((d, L) => {
+      if (L > last) return sub && L === last + 1 ? '<td class="dm">소계</td>' : '<td class="dm"></td>';
+      const v = String(ds.dims[d][+ix[L]] ?? ''), rep = prev[L] === ks[L], open = L < last || sub;
+      const tw = L === D.dims.length - 1 ? '' : sub || rep ? '<span class="tw"></span>' : `<button class="tw" data-tw="${esc(ks[L])}" aria-expanded="${open}" aria-label="${open ? '접기' : '펼치기'}">${open ? '▾' : '▸'}</button>`;
+      return `<td class="dm${rep ? ' rep' : ''}"${L || sub ? '' : ` data-rk="${esc(rkOf(n.key))}"`} data-csv="${esc(v)}">${tw}<button class="nm" data-dsel="${esc(ks[L])}" title="${esc(v)}">${esc(v || '(빈 값)')}</button></td>`;
+    }).join('');
+    prev = ks;
+    return `<tr data-key="${esc(n.key)}" class="${sub ? 'subt' : ''}${top ? ' top' : ''}${D.sel === n.key ? ' sel' : ''}">${h}${showPromo ? `<td class="pno">${esc(pno)}</td>` : ''}${cellRow(n, n.dim)}</tr>`;
+  };
   const walk = (parentKey, level) => {
     let kids = C.children(t, parentKey, level);
     const dim = D.dims[level], isP = PERIOD_DIMS.has(dim);
@@ -1671,10 +1693,16 @@ function renderDrill(main) {
       const base = D.exp === 'all' || (!!q && matches.has(n.key) && !direct.has(n.key));
       const isOpen = canOpen && base !== tg.has(n.key);
       const pno = showPromo && level >= promoAt ? pnoName(n.pk) : '';
+      if (flat) {
+        if (isOpen) { const c = walk(n.key, level + 1); if (D.subt && c > 1 && rows < DRILL_MAX_ROWS) { rows++; body += flatRow(n, true, pno); } }
+        else { rows++; body += flatRow(n, false, pno); }
+        continue;
+      }
       rows++;
       body += `<tr data-key="${esc(n.key)}" class="d${Math.min(level, 7)}${D.sel === n.key ? ' sel' : ''}"><td style="padding-left:${10 + level * 18}px" data-rk="${esc(rkOf(n.key))}" data-csv="${esc('  '.repeat(level) + n.v)}">${canOpen ? `<button class="tw" data-tw="${esc(n.key)}" aria-expanded="${isOpen}" aria-label="${isOpen ? '접기' : '펼치기'}">${isOpen ? '▾' : '▸'}</button>` : '<span class="tw"></span>'}<button class="nm" data-dsel="${esc(n.key)}" title="${esc(n.v)}">${esc(n.v || '(빈 값)')}</button></td>${showPromo ? `<td class="pno">${esc(pno)}</td>` : ''}${cellRow(n, n.dim)}</tr>`;
       if (isOpen) walk(n.key, level + 1);
     }
+    return kids.length;
   };
   walk('', 0);
   // 이 기간에 실적이 없을 때 — 필터 칩은 전체 기간 기준이라 고를 수 있어도 기준 기간에는 집행이 없을 수 있다
@@ -1687,9 +1715,9 @@ function renderDrill(main) {
     const d0 = ds.dates[f], d1 = ds.dates[l];
     return `이 기간(${esc(span)})에는 조건에 맞는 실적이 없습니다 — 조건에 맞는 집행은 <b>${d0} ~ ${d1}</b> 입니다 <button class="lnk" data-dr-span="${d0}|${d1}">이 기간으로 보기</button>`;
   };
-  if (cut) body += `<tr><td colspan="${ms.length + 1 + (showPromo ? 1 : 0)}" class="hint">행이 많아 ${DRILL_MAX_ROWS.toLocaleString()}행까지만 보여 줍니다 — 일부를 접거나 필터 · 검색으로 좁혀 주세요</td></tr>`;
-  $id('drTbl').innerHTML = `<thead><tr><th>${D.dims.map(d => DIM_NAME[d]).join(' › ')}</th>${showPromo ? '<th class="pno">기획전번호</th>' : ''}${ms.map(m => `<th${m.k === 'roas' ? ' class="roas"' : ''}><b>${m.n}</b>${tUnit(m)}</th>`).join('')}</tr></thead>
-    <tbody><tr class="tot" data-key=""><td><button class="nm" data-dsel="">합계</button></td>${showPromo ? '<td class="pno"></td>' : ''}${cellRow({ s: t.total })}</tr>${body || `<tr><td colspan="${ms.length + 1 + (showPromo ? 1 : 0)}" class="hint">${emptyWhy()}</td></tr>`}</tbody>`;
+  if (cut) body += `<tr><td colspan="${ms.length + nd + (showPromo ? 1 : 0)}" class="hint">행이 많아 ${DRILL_MAX_ROWS.toLocaleString()}행까지만 보여 줍니다 — 일부를 접거나 필터 · 검색으로 좁혀 주세요</td></tr>`;
+  $id('drTbl').innerHTML = `<thead><tr>${flat ? D.dims.map(d => `<th class="dm">${DIM_NAME[d]}</th>`).join('') : `<th>${D.dims.map(d => DIM_NAME[d]).join(' › ')}</th>`}${showPromo ? '<th class="pno">기획전번호</th>' : ''}${ms.map(m => `<th${m.k === 'roas' ? ' class="roas"' : ''}><b>${m.n}</b>${tUnit(m)}</th>`).join('')}</tr></thead>
+    <tbody><tr class="tot" data-key=""><td><button class="nm" data-dsel="">합계</button></td>${'<td class="dm"></td>'.repeat(nd - 1)}${showPromo ? '<td class="pno"></td>' : ''}${cellRow({ s: t.total })}</tr>${body || `<tr><td colspan="${ms.length + nd + (showPromo ? 1 : 0)}" class="hint">${emptyWhy()}</td></tr>`}</tbody>`;
   // 선택 항목 추이 (연도 겹쳐보기) — 기간 단계는 조건에서 뺀다, AF코드는 AF 데이터가 있는 날만
   const selKey = D.sel && t.nodes.has(D.sel) ? D.sel : '';
   const name = selKey ? selKey.split('|').map((ix, L) => ds.dims[D.dims[L]][+ix] || '(빈 값)').join(' › ') : '합계';
@@ -3120,6 +3148,7 @@ document.addEventListener('click', e => {
   if (ds.goalsave) { goalSave(+ds.goalsave); return; }
   if (ds.goaltg) { S[ds.goaltg] = ds.goaltg === 'goalOpen' ? S.goalOpen === false : !S[ds.goaltg]; render(true); return; }
   if (ds.cols) { S.cols = ds.cols; render(true); return; }
+  if (ds.dlay) { S.drill.lay = ds.dlay; render(true); return; }
   if (ds.dcols) { S.drill.cols = ds.dcols; render(true); return; }
   if (ds.tw != null) { const o = new Set(S.drill.tg); o.has(ds.tw) ? o.delete(ds.tw) : o.add(ds.tw); S.drill.tg = [...o]; render(true); return; }
   if (ds.dsel != null) { S.drill.sel = ds.dsel; render(true); const sc = $id('drSelSec'); if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
@@ -3191,6 +3220,7 @@ document.addEventListener('change', e => {
   }
   else if (t.id === 'drSort') { S.drill.sort = t.value; render(true); }
   else if (t.id === 'drImp') { S.drill.impOnly = t.checked; render(true); }
+  else if (t.id === 'drSubt') { S.drill.subt = t.checked; render(true); }
   else if (t.id === 'drCmp') { S.drill.cmp = t.checked; render(true); }
   else if (t.id === 'selBucket') { S.bucket = t.value; render(true); }
   else if (t.id === 'selRange') { S.range[S.grain] = ['all', 'wk', 'mo', 'yr'].includes(t.value) ? t.value : +t.value; render(true); }
