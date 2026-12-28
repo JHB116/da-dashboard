@@ -890,13 +890,16 @@
     if (c.d.af == null && (c.d.md == null || c.d.src == null)) throw new Error('당일 실적 표에 AF코드 열이나, 매체 · 비용출처 열이 있어야 캠페인과 이을 수 있습니다.' + has(cells[h]));
     const order = Object.entries(c.d).sort((a, b) => a[1] - b[1]), last = {}, afm = new Map();
     if (c.d.af != null && X.ds.dims.af) for (let i = X.ds.n - 1; i >= 0; i--) { const a = X.lab.af[X.at('af', i)], o = afm.get(a); if (a && (o == null || X.ds.f.d[i] > X.ds.f.d[o])) afm.set(a, i); }
-    const KEYS = ['ch', 'md', 'pr', 'src', 'camp', 'sub', 'afn', 'af', 'pno'], rows = [], dated = c.d.date != null, guess = byName(X, scope, C.dnum(td.date)), named = []; let other = 0;
+    const KEYS = ['ch', 'md', 'pr', 'src', 'camp', 'sub', 'afn', 'af', 'pno'], rows = [], dated = c.d.date != null, guess = byName(X, scope, C.dnum(td.date)), named = [], book = td.codes || {}, need = new Set(), booked = new Set(); let other = 0;
     for (const row of cells.slice(h + 1)) {
       if (row.every(x => !x) || order.some(([, i]) => /^(총합계|합계|총계|소계|전체|total|grandtotal)$/i.test(sq(row[i])))) continue;
       const v = {}; let up = true;                                           // 묶음 표는 앞쪽 구분이 첫 줄에만 적혀 있다 → 앞에서부터 빈 칸만 윗줄 값
       for (const [k, i] of order) { const x = row[i] || ''; if (x) up = false; v[k] = x || (up ? last[k] || '' : ''); last[k] = v[k]; }
       if (dated && dateOf(v.date) !== td.date) { other++; continue; }
       const i = afm.get(v.af); if (i != null) for (const k of KEYS) if (!v[k] && X.ds.dims[k]) v[k] = String(X.ds.dims[k][X.at(k, i)] || '');
+      if (c.d.af != null && v.af && i == null && !(v.md && v.src)) {        // 로우에 없는 코드는 AF코드 시트의 값으로
+        need.add(v.af); const q = Object.hasOwn(book, v.af) ? book[v.af] : null; if (q) { for (const k of KEYS) if (!v[k] && q[k]) v[k] = q[k]; if (v.md && v.src) booked.add(v.af); }
+      }
       if (!v.afn && v.grp) v.afn = v.grp;
       const isNew = c.d.af != null && i == null && !(v.md && v.src); if (isNew) { const q = guess(v.afn); if (q) { for (const k in q) if (!v[k]) v[k] = q[k]; named.push(`${v.af} ${v.afn}`); } }
       rows.push({ v, isNew, m: Object.fromEntries(Object.entries(c.m).map(([k, j]) => [k, amt(row[j])])) });
@@ -915,7 +918,7 @@
     const sofar = {}; for (const m of MEDIA) sofar[m] = total(X2, collect(X2, k => k[0] === m && POOL.includes(k[2])), D, D);
     const lack = [['tpay', '총결제고객수(주문고객수)'], ['fp', '첫구매고객수']].filter(([k]) => c.m[k] == null).map(x => x[1]);      // 가입은 당일 파일에 원래 없어 알리지 않는다
     const none = rows.filter(({ v }) => !mediaOf(v.md) || !srcOf(v.src)), fresh = none.filter(x => x.isNew), trevOf = x => (x.m.trev != null ? x.m.trev : (x.m.nrev || 0) * toTotal(mediaOf(x.v.md))), hour = td.hour > 0 && td.hour <= 24 ? +td.hour : 24;
-    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, named, none: { n: none.length, trev: sum(none, trevOf), fresh: fresh.length, freshTrev: sum(fresh, trevOf), list: fresh.sort((a, b) => trevOf(b) - trevOf(a)).slice(0, 30).map(x => `${x.v.af || '코드 없음'} · ${x.v.afn || '이름 없음'} · 거래액 ${won(trevOf(x))}원`) } };
+    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, named, need: [...need], booked: booked.size, none: { n: none.length, trev: sum(none, trevOf), fresh: fresh.length, freshTrev: sum(fresh, trevOf), list: fresh.sort((a, b) => trevOf(b) - trevOf(a)).slice(0, 30).map(x => `${x.v.af || '코드 없음'} · ${x.v.afn || '이름 없음'} · 거래액 ${won(trevOf(x))}원`) } };
   }
   // 그날 마감 예상: 앞으로 쓸 돈(세팅 × 평소 소진율 − 지금까지 쓴 돈)은 최근 7일 ROAS 로 번다고 본다. 광고비 열이 없으면 시각 비율만큼 쓴 것으로 본다
   function dayEnd(F, r, set) {
@@ -995,7 +998,7 @@
     const M = T.month;
     const pot = T.limits.find(x => x.groups), Ms = pot ? pot.groups.map(k => T.months[k]) : [];
     if (pot && sum(Ms, x => x.rest) <= 0) add(2, '월 목표 초과', `${M.m}월 ${pot.groups.join(' + ')} 목표 ${won(sum(Ms, x => x.target))}원을 이미 다 썼거나 예정분까지 넘습니다. 목표대로면 하루에 쓸 수 있는 금액이 0원입니다. 예산을 더 받았다면 목표 파일을 고쳐 다시 넣어 주세요.`);
-    if (T.now && T.now.none.fresh) add(1, '당일 실적 중 읽지 못한 행', `${T.now.none.fresh}행(거래액 ${won(T.now.none.freshTrev)}원)은 로우에 아직 없는 AF코드이고, 이름으로도 시트의 어느 행인지 하나로 정하지 못해 뺐습니다. 로우에 들어온 뒤부터 이어집니다.`, T.now.none.list);
+    if (T.now && T.now.none.fresh) add(1, '당일 실적 중 읽지 못한 행', `${T.now.none.fresh}행(거래액 ${won(T.now.none.freshTrev)}원)은 로우와 AF코드 시트에 없는 코드이고, 이름으로도 예산시트의 어느 행인지 하나로 정하지 못해 뺐습니다. AF코드 시트를 연결하지 않았다면 당일 실적 칸에 링크를 넣어 주세요.`, T.now.none.list);
     if (!M.full) add(1, '이달 실적이 다 들어 있지 않음', '이달 1일부터의 로우가 없어 월 누적이 실제보다 작을 수 있습니다.');
     for (const r of T.scope) {
       if (r.sig.includes('UV 끊김')) add(2, 'UV 끊김', `${r.id} ${label(r)}: ${md(T.y)} 클릭 ${won(r.t1.clk)} · UV ${won(r.t1.uv)}. 랜딩 주소와 AF코드를 확인해 주세요.`);
@@ -1408,9 +1411,9 @@
   }
   // 저장 내용 합치기 — 원칙 · 주예산 · 날짜별 작업 모두 나중에 고친 쪽
   function mergeStore(a, b) {
-    const out = { principles: null, params: null, mode: null, mix: null, capx: null, weeks: {}, days: {} };
+    const out = { principles: null, params: null, mode: null, mix: null, capx: null, codes: null, weeks: {}, days: {} };
     for (const s of [a, b]) if (s) {
-      for (const k of ['principles', 'params', 'mode', 'mix', 'capx']) if (s[k] && (!out[k] || (s[k].ts || 0) >= (out[k].ts || 0))) out[k] = s[k];
+      for (const k of ['principles', 'params', 'mode', 'mix', 'capx', 'codes']) if (s[k] && (!out[k] || (s[k].ts || 0) >= (out[k].ts || 0))) out[k] = s[k];
       for (const k of ['weeks', 'days']) for (const [d, v] of Object.entries(s[k] || {})) if (!out[k][d] || (v.ts || 0) >= (out[k][d].ts || 0)) out[k][d] = v;
     }
     // 붙여넣은 시트 · 답 원문은 최근 14일치만 (확정 이력은 계속 남긴다)
