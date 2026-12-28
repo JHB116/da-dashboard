@@ -7,6 +7,7 @@ dashboard.html 을 화면 가득 띄운다. 실적 데이터는 저장소에도 
 - 리뷰 메모: 처음엔 화면의 규칙 기반 초안. Gemini 키(Streamlit Secrets 의 GEMINI_API_KEY)가 있으면 '초안 다시 쓰기'를 눌렀을 때만 서버가 Gemini 로 쓴다.
   Gemini 에는 화면이 계산한 요약 숫자만 보낸다.
 - 예산시트 · 미디어믹스: 화면(캠페인 조정)이 넘긴 구글 시트 링크를 서버가 대신 내려받아 그 주차 탭(budget_sheet.py) · 타겟팅 내역(media_mix.py)만 돌려준다. 저장하지 않는다.
+- 태블로 당일 실적: PC 에서 열었을 때만, 토큰으로 바로 받거나(set_tableau.bat) 브라우저가 방금 내려받은 CSV 를 다운로드 폴더에서 읽어 돌려준다(today_file.py).
 - 목표 파일: 화면에 끌어다 놓은 엑셀을 서버가 읽어 목표 숫자만 돌려준다(targets.py). 저장하지 않는다.
 기존 대시보드(저장소 루트 dashboard.py)와는 따로 배포한다.
 """
@@ -23,9 +24,10 @@ import af_codes as ac
 import gemini_memo as gm
 import media_mix as mm
 import targets as tgm
+import today_file as tf
 
 # 새 버전을 올려도 켜져 있는 서버는 이 모듈들을 옛 코드로 계속 쓴다(화면만 새것이 된다). 파일이 바뀌었으면 다시 읽는다
-for _m in (bs, ac, gm, mm, tgm):      # ac · mm 이 bs 를 쓰므로 bs 가 먼저
+for _m in (bs, ac, gm, mm, tgm, tf):      # ac · mm · tf 가 bs 를 쓰므로 bs 가 먼저
     _src = Path(_m.__file__).read_bytes()
     if getattr(_m, 'LOADED', None) != _src:
         importlib.reload(_m)
@@ -65,12 +67,13 @@ def page(stamp):
 
 api_key, model = gm.load_config(st.secrets)
 sheet_link, mix_link, af_link = bs.default_link(st.secrets), mm.default_link(st.secrets), ac.default_link(st.secrets)
+tableau = tf.config(st.secrets)
 stamp = tuple((ROOT / f).stat().st_mtime for f in ('dashboard.html', *SCRIPTS))
 request = DASHBOARD(
     html=page(stamp), pageStamp='|'.join(map(str, stamp)),
     gemini={'configured': bool(api_key), 'model': st.session_state.get('gemini_model', model)},
     memoResponse=st.session_state.get('memo_response'), sheetResponse=st.session_state.get('sheet_response'),
-    sheetDefault=bool(sheet_link), mixDefault=bool(mix_link), afDefault=bool(af_link),      # 링크 자체는 화면에 보내지 않는다
+    sheetDefault=bool(sheet_link), mixDefault=bool(mix_link), afDefault=bool(af_link), localFiles=tf.LOCAL, tableauToken=bool(tableau),      # 링크 자체는 화면에 보내지 않는다
     key='da-dashboard-v2', default=None,
 )
 if isinstance(request, dict) and request.get('type') == 'gemini_memo' and request.get('id'):
@@ -107,7 +110,7 @@ def read_budget(req):
     return {'tab': tab, 'text': text}
 
 
-SERVE = {'budget_sheet': read_budget, 'targets': read_targets,
+SERVE = {'budget_sheet': read_budget, 'targets': read_targets, 'tableau_today': lambda req: {'text': tf.rest(tableau) if tableau else tf.fetch()},
          'af_codes': lambda req: {'codes': ac.fetch(req.get('link') or af_link, req.get('codes'))},
          'media_mix': lambda req: {'mix': mm.fetch(req.get('link') or mix_link, req.get('apply', ''), wide=bool(req.get('wide')))}}
 if isinstance(request, dict) and request.get('type') in SERVE and request.get('id'):

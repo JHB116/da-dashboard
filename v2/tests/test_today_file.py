@@ -1,0 +1,78 @@
+# -*- coding: utf-8 -*-
+"""today_file — 버튼을 누른 뒤 새로 받은 태블로 CSV 만 고른다"""
+import json
+import os
+import sys
+import threading
+import time
+import tomllib
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import today_file as tf  # noqa: E402
+
+HEAD = 'AF코드,AF코드명,측정값 이름,측정값\n'
+
+
+def test_newest_only_new_af_csv(tmp_path):
+    now = time.time()
+    for name, body, age in (('Sheet1.csv', HEAD + '옛것', 3600), ('Sheet1 (1).csv', HEAD + '새것', 2), ('다른표.csv', '이름,값\n', 1), ('Sheet1 (2).csv.crdownload', HEAD, 0)):
+        (tmp_path / name).write_text(body, encoding='utf-8-sig')
+        os.utime(tmp_path / name, (now - age, now - age))
+    assert tf.newest(tmp_path, now - 10) == HEAD + '새것'
+    assert tf.newest(tmp_path, now + 5) is None
+
+
+@pytest.mark.parametrize('enc', ['utf-8', 'utf-8-sig', 'cp949', 'utf-16'])
+def test_decode(enc):
+    assert tf.decode(HEAD.encode(enc)) == HEAD
+
+
+def test_fetch_waits_then_explains(tmp_path):
+    t = threading.Timer(0.3, lambda: (tmp_path / 'Sheet1.csv').write_text(HEAD, encoding='utf-8'))
+    t.start()
+    assert tf.fetch(tmp_path, wait=5, step=0.05) == HEAD
+    (tmp_path / 'Sheet1.csv').unlink()
+    with pytest.raises(tf.SheetError, match='로그인'):
+        tf.fetch(tmp_path, wait=0.1, step=0.05)
+
+
+CFG = ('http://tableau.example.com/#/views/DA__1/Sheet1?:iid=1', 'dash', 'fake')
+
+
+def server(log, view='DA__1/sheets/Sheet1', fail=None):
+    def call(method, url, headers, body=None, timeout=60):
+        log.append((method, url, headers.get('X-Tableau-Auth')))
+        if fail and fail in url:
+            raise tf.urllib.error.HTTPError(url, 401, 'no', {}, None)
+        for key, out in (('/auth/signin', {'credentials': {'token': 'T', 'site': {'id': 'S'}}}), ('/auth/signout', {}),
+                         ('/views/V/data', None), ('/workbooks/W/views', {'views': {'view': [{'id': 'V', 'contentUrl': view}]}}), ('/workbooks?', {'workbooks': {'workbook': [{'id': 'W'}]}})):
+            if key in url:
+                return HEAD.encode('utf-8-sig') if out is None else json.dumps(out).encode()
+        raise AssertionError(url)
+    return call
+
+
+def test_rest():
+    log = []
+    assert tf.rest(CFG, server(log)) == HEAD
+    assert all(u.startswith('http://tableau.example.com/api/') for _, u, _ in log)
+    assert log[-1][1].endswith('/auth/signout') and log[-2][2] == 'T'
+    log = []
+    with pytest.raises(tf.SheetError, match='찾지 못했습니다'):
+        tf.rest(CFG, server(log, view='DA__1/sheets/Other'))
+    assert log[-1][1].endswith('/auth/signout')
+    with pytest.raises(tf.SheetError, match='만료'):
+        tf.rest(CFG, server([], fail='signin'))
+
+
+def test_save_keeps_other_secrets(tmp_path):
+    p = tmp_path / '.streamlit' / 'secrets.toml'
+    tf.save(CFG, p)
+    p.write_text('GEMINI_API_KEY = "g"\n' + p.read_text(encoding='utf-8') + '[x]\na = 1\n', encoding='utf-8')
+    tf.save((CFG[0], '새 "이름"', 'b\\c'), p)
+    got = tomllib.loads(p.read_text(encoding='utf-8'))
+    assert tf.config(got) == (CFG[0], '새 "이름"', 'b\\c') and got['GEMINI_API_KEY'] == 'g' and got['x'] == {'a': 1}
+    assert tf.config({}) is None

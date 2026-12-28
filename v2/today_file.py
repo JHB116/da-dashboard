@@ -1,0 +1,164 @@
+# -*- coding: utf-8 -*-
+"""태블로 당일 실적 CSV (run_dashboard.bat 로 연 PC 에서만 — 태블로는 사내망에서만 열린다)
+
+1) 개인용 액세스 토큰이 있으면(set_tableau.bat → .streamlit/secrets.toml) 태블로 REST API 로 바로 받는다.
+   토큰은 secrets.toml 에 함께 적힌 주소로만 보낸다(화면이 넘긴 주소는 쓰지 않는다).
+2) 토큰이 없으면 로그인된 브라우저가 방금 내려받은 파일을 다운로드 폴더에서 찾는다. 새로 생긴 AF코드 표만 읽고, 파일은 건드리지 않는다.
+"""
+import getpass
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from budget_sheet import SheetError
+
+LOCAL = os.name == 'nt'      # 배포 서버(리눅스)에는 사용자의 다운로드 폴더가 없다
+WAIT, MARGIN, MAX = 75, 10, 20_000_000      # 화면은 90초까지 기다린다
+
+
+API = '3.23'      # 태블로 서버 2024.2 부터. 더 새 서버도 받아 준다
+KEYS = ('TABLEAU_URL', 'TABLEAU_TOKEN_NAME', 'TABLEAU_TOKEN_SECRET')
+SECRETS = Path(__file__).resolve().parent / '.streamlit' / 'secrets.toml'
+
+
+def config(secrets):
+    """Secrets 의 태블로 화면 주소 · 토큰 이름 · 비밀값. 하나라도 없으면 None"""
+    try:
+        c = tuple(str(secrets.get(k) or '').strip() for k in KEYS)
+    except Exception:  # noqa: BLE001 - secrets.toml 이 아예 없을 때
+        return None
+    return c if all(c) else None
+
+
+def parts(url):
+    """화면 주소 → (서버, 사이트, 워크북, 시트)"""
+    m = re.match(r'(https?://[^/\s?#]+)/(?:#/)?(?:(?:site|t)/([^/\s?#]+)/)?views/([^/\s?#]+)/([^/\s?#]+)', str(url or '').strip(), re.I)
+    if not m:
+        raise SheetError('태블로 화면 주소가 아닙니다. 당일실적 화면을 연 상태에서 주소창의 주소를 넣어 주세요')
+    return m[1], m[2] or '', m[3], re.sub(r'\.csv$', '', m[4], flags=re.I)
+
+
+def _call(method, url, headers, body=None, timeout=60):
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(MAX + 1)
+
+
+def rest(cfg, call=_call):
+    """토큰으로 로그인해 그 시트의 CSV 를 받는다"""
+    server, site, book, sheet = parts(cfg[0])
+    api, head = f'{server}/api/{API}', {'Accept': 'application/json', 'Content-Type': 'application/json'}
+    step = '로그인'
+    try:
+        cred = {'personalAccessTokenName': cfg[1], 'personalAccessTokenSecret': cfg[2], 'site': {'contentUrl': site}}
+        c = json.loads(call('POST', f'{api}/auth/signin', head, json.dumps({'credentials': cred}).encode()))['credentials']
+        head = {**head, 'X-Tableau-Auth': c['token']}
+        try:
+            step, base = '시트 찾기', f"{api}/sites/{c['site']['id']}"
+            books = json.loads(call('GET', f"{base}/workbooks?filter=contentUrl:eq:{urllib.parse.quote(urllib.parse.unquote(book))}", head)).get('workbooks', {}).get('workbook', [])
+            views = json.loads(call('GET', f"{base}/workbooks/{books[0]['id']}/views", head))['views']['view'] if books else []
+            want = urllib.parse.unquote(f'{book}/sheets/{sheet}')
+            vid = next((v['id'] for v in views if v['contentUrl'] == want), None)
+            if not vid:
+                raise SheetError('태블로에서 이 시트를 찾지 못했습니다. 주소와 권한을 확인해 주세요')
+            step = '내려받기'
+            return decode(call('GET', f'{base}/views/{vid}/data?maxAge=1', head))      # 1분 넘은 저장본은 쓰지 않고 새로 조회
+        finally:
+            try:
+                call('POST', f'{api}/auth/signout', head, b'')
+            except Exception:  # noqa: BLE001 - 로그아웃 실패는 결과와 상관없다
+                pass
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise SheetError('태블로 토큰이 만료됐거나 틀립니다. 토큰을 새로 만들어 set_tableau.bat를 다시 실행해 주세요') from e
+        raise SheetError(f'태블로 {step} 중 오류가 났습니다 (HTTP {e.code})') from e
+    except OSError as e:
+        raise SheetError('태블로에 접속하지 못했습니다. 사내망(VPN)에 연결돼 있는지 확인해 주세요') from e
+    except (KeyError, ValueError) as e:
+        raise SheetError(f'태블로 {step} 응답을 읽지 못했습니다') from e
+
+
+def save(cfg, path=SECRETS):
+    """secrets.toml 의 다른 값은 그대로 두고 태블로 값만 바꾼다. 최상위 값은 [표] 보다 앞에 있어야 해서 맨 위에 적는다"""
+    old = path.read_text(encoding='utf-8-sig').splitlines() if path.exists() else []
+    keep = [x for x in old if not re.match(r'\s*(' + '|'.join(KEYS) + r')\s*=', x)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('\n'.join([f'{k} = {json.dumps(v)}' for k, v in zip(KEYS, cfg)] + keep) + '\n', encoding='utf-8')
+
+
+def setup():
+    """set_tableau.bat — 물어보고, 실제로 받아 본 뒤에만 저장한다"""
+    print('태블로 당일 실적 연결 (토큰은 이 PC 의 v2\\.streamlit\\secrets.toml 에만 저장됩니다)\n')
+    cfg = (input('1) 태블로 당일실적 화면 주소: ').strip(), input('2) 토큰 이름: ').strip(), getpass.getpass('3) 토큰 비밀값 (붙여넣어도 화면에 안 보입니다): ').strip())
+    try:
+        text = rest(cfg)
+    except SheetError as e:
+        print(f'\n[실패] {e}\n저장하지 않았습니다.')
+        return 1
+    save(cfg)
+    print(f"\n[성공] {max(0, len(text.splitlines()) - 1)}줄을 받았습니다. 열: {text.splitlines()[0] if text else ''}\n저장했습니다. run_dashboard.bat 를 다시 열어 주세요.")
+    return 0
+
+
+def downloads():
+    """다운로드 폴더 — 다른 드라이브나 OneDrive 로 옮겼으면 윈도우 설정에 적힌 곳"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as k:
+            return Path(os.path.expandvars(winreg.QueryValueEx(k, '{374DE290-123F-4565-9164-39C4925E467B}')[0]))
+    except (ImportError, OSError):
+        return Path.home() / 'Downloads'
+
+
+def decode(b):
+    if b[:2] == b'\xff\xfe':
+        return b.decode('utf-16')
+    try:
+        return b.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return b.decode('cp949')
+
+
+def newest(folder, since):
+    """since 뒤에 생긴 CSV 중 제목 줄에 AF코드가 있는 가장 새 파일의 글자. 없으면 None"""
+    found = []
+    for p in Path(folder).glob('*.csv'):
+        try:
+            s = p.stat()
+        except OSError:
+            continue
+        if s.st_mtime >= since and 0 < s.st_size <= MAX:
+            found.append((s.st_mtime, p))
+    for _, p in sorted(found, reverse=True):
+        try:
+            text = decode(p.read_bytes())
+        except (OSError, UnicodeError):      # 아직 받는 중이거나 다른 파일
+            continue
+        if 'AF코드' in text.split('\n', 1)[0]:
+            return text
+    return None
+
+
+def fetch(folder=None, wait=WAIT, step=0.5):
+    if folder is None:
+        if not LOCAL:
+            raise SheetError('run_dashboard.bat로 연 대시보드에서만 자동으로 읽습니다. 받은 CSV 파일을 이 화면에 끌어다 놓아 주세요')
+        folder = downloads()
+    since, end = time.time() - MARGIN, time.monotonic() + wait
+    while True:
+        text = newest(folder, since)
+        if text is not None:
+            return text
+        if time.monotonic() >= end:
+            raise SheetError(f'다운로드 폴더({folder})에 새 태블로 CSV가 없습니다. 태블로 로그인 화면이 떴으면 로그인한 뒤 다시 눌러 주세요. 다른 폴더에 받았으면 그 파일을 이 화면에 끌어다 놓아 주세요')
+        time.sleep(step)
+
+
+if __name__ == '__main__':
+    sys.exit(setup())
