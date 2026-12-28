@@ -861,6 +861,23 @@
   function csv(text) { return tsv(String(text).split('').reduce((a, c) => { if (c === '"') a.q = !a.q; a.s.push(c === ',' && !a.q ? '\t' : c); return a; }, { q: false, s: [] }).s.join('')); }
   const amt = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[,\s원₩%]/g, '')); return isFinite(n) ? n : 0; };
   function dateOf(v) { const m = String(v || '').match(/(\d{4})\D{0,3}(\d{1,2})\D{0,3}(\d{1,2})/); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''; }
+  // 로우에 아직 없는 AF코드(오늘 새로 켠 소재): 이름으로 매체 · 비용출처 · 기획전을 찾는다. 답이 하나로 정해질 때만 채운다
+  // ① 시트에서 매체 · 상품 · 타겟이 맞고 그룹(하위캠페인) 이름이 통째로 들어 있는 행 ② 로우에서 끝 번호만 다른 같은 이름의 소재(최근 4주)
+  function byName(X, scope, D) {
+    const base = v => sq(v).replace(/(_\d+)+$/, '').toLowerCase(), one = (l, key) => (new Set(l.map(key)).size === 1 ? l[0] : null); let sib = null;
+    const word = (all, v) => { const c = core(v); return c.length > 1 && all.includes(`_${c}_`); };
+    return afn => {
+      if (!sq(afn)) return null;
+      const media = mediaOf(afn), pr = productOf(media, afn), tg = tgOf(afn), all = `_${sq(afn).replace(/\([^)]*\)/g, '').toLowerCase()}_`, k = r => `${r.src}|${r.pno}`;
+      if (media && media !== IG && pr) {
+        const l = scope.filter(r => r.media === media && r.product === pr && !(tg && tgOf(r.grp) && tg !== tgOf(r.grp)) && (word(all, r.grp) || word(all, r.sub))), r = one(l, k) || one(l.filter(q => q.state === 'run'), k);
+        if (r) return { md: media, pr, src: r.src, pno: r.pno };
+      }
+      if (!sib) { sib = new Map(); for (let i = 0; i < X.ds.n; i++) if (X.ds.dn[X.ds.f.d[i]] >= D - 28) { const b = base(X.lab.afn[X.at('afn', i)]); if (b) { if (!sib.has(b)) sib.set(b, []); sib.get(b).push(i); } } }
+      const at = (q, i) => (X.ds.dims[q] ? String(X.ds.dims[q][X.at(q, i)] || '') : ''), l = sib.get(base(afn)) || [], hit = l.length ? one(l, i => ['md', 'pr', 'src', 'pno'].map(q => at(q, i)).join('|')) : null;
+      return hit == null ? null : Object.fromEntries(['ch', 'md', 'pr', 'src', 'camp', 'sub', 'pno'].map(q => [q, at(q, hit)]));
+    };
+  }
   function readToday(td, X, scope, toTotal) {
     const text = String(td.text).replace(/^\ufeff/, ''), cells = text.includes('\t') ? tsv(text) : csv(text);
     const cols = row => { const d = {}, m = {}; row.forEach((c, i) => { const h = hname(c); if (!h) return; const a = T_DIM.find(([k, re]) => d[k] == null && re.test(h)); if (a) { d[a[0]] = i; return; } const b = T_MET.find(([k, re]) => m[k] == null && re.test(h)); if (b) m[b[0]] = i; });
@@ -873,7 +890,7 @@
     if (c.d.af == null && (c.d.md == null || c.d.src == null)) throw new Error('당일 실적 표에 AF코드 열이나, 매체 · 비용출처 열이 있어야 캠페인과 이을 수 있습니다.' + has(cells[h]));
     const order = Object.entries(c.d).sort((a, b) => a[1] - b[1]), last = {}, afm = new Map();
     if (c.d.af != null && X.ds.dims.af) for (let i = X.ds.n - 1; i >= 0; i--) { const a = X.lab.af[X.at('af', i)], o = afm.get(a); if (a && (o == null || X.ds.f.d[i] > X.ds.f.d[o])) afm.set(a, i); }
-    const KEYS = ['ch', 'md', 'pr', 'src', 'camp', 'sub', 'afn', 'af', 'pno'], rows = [], dated = c.d.date != null; let other = 0;
+    const KEYS = ['ch', 'md', 'pr', 'src', 'camp', 'sub', 'afn', 'af', 'pno'], rows = [], dated = c.d.date != null, guess = byName(X, scope, C.dnum(td.date)), named = []; let other = 0;
     for (const row of cells.slice(h + 1)) {
       if (row.every(x => !x) || order.some(([, i]) => /^(총합계|합계|총계|소계|전체|total|grandtotal)$/i.test(sq(row[i])))) continue;
       const v = {}; let up = true;                                           // 묶음 표는 앞쪽 구분이 첫 줄에만 적혀 있다 → 앞에서부터 빈 칸만 윗줄 값
@@ -881,7 +898,8 @@
       if (dated && dateOf(v.date) !== td.date) { other++; continue; }
       const i = afm.get(v.af); if (i != null) for (const k of KEYS) if (!v[k] && X.ds.dims[k]) v[k] = String(X.ds.dims[k][X.at(k, i)] || '');
       if (!v.afn && v.grp) v.afn = v.grp;
-      rows.push({ v, m: Object.fromEntries(Object.entries(c.m).map(([k, j]) => [k, amt(row[j])])) });
+      const isNew = c.d.af != null && i == null && !(v.md && v.src); if (isNew) { const q = guess(v.afn); if (q) { for (const k in q) if (!v[k]) v[k] = q[k]; named.push(`${v.af} ${v.afn}`); } }
+      rows.push({ v, isNew, m: Object.fromEntries(Object.entries(c.m).map(([k, j]) => [k, amt(row[j])])) });
     }
     if (!rows.length) throw new Error(other ? `당일 실적 표에 ${md(C.dnum(td.date))} 행이 없습니다. 태블로 날짜를 확인해 주세요` : '당일 실적 표에 읽을 행이 없습니다');
     const dims = {}, f = { d: rows.map(() => 0) };
@@ -896,8 +914,8 @@
     const all = {}; for (const m of MEDIA) all[m] = total(X2, collect(X2, k => k[0] === m), D, D);
     const sofar = {}; for (const m of MEDIA) sofar[m] = total(X2, collect(X2, k => k[0] === m && POOL.includes(k[2])), D, D);
     const lack = [['tpay', '총결제고객수(주문고객수)'], ['fp', '첫구매고객수']].filter(([k]) => c.m[k] == null).map(x => x[1]);      // 가입은 당일 파일에 원래 없어 알리지 않는다
-    const none = rows.filter(({ v }) => !mediaOf(v.md) || !srcOf(v.src)), hour = td.hour > 0 && td.hour <= 24 ? +td.hour : 24;
-    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, none: { n: none.length, trev: sum(none, x => x.m.trev != null ? x.m.trev : x.m.nrev * toTotal(mediaOf(x.v.md))) } };
+    const none = rows.filter(({ v }) => !mediaOf(v.md) || !srcOf(v.src)), fresh = none.filter(x => x.isNew), trevOf = x => (x.m.trev != null ? x.m.trev : (x.m.nrev || 0) * toTotal(mediaOf(x.v.md))), hour = td.hour > 0 && td.hour <= 24 ? +td.hour : 24;
+    return { date: td.date, hour, n: rows.length, hasCost: c.m.cost != null, est: c.m.trev == null, miss: lack.length ? `당일 실적 표에서 ${lack.join(', ')} 열을 찾지 못했습니다.${has(cells[h])}` : '', cols: [...Object.keys(c.d), ...Object.keys(c.m)], heads: [...Object.values(c.d), ...Object.values(c.m)].map(i => cells[h][i]), sofar, all, spend: {}, linked: cl.filter(r => r.idx.length).length, named, none: { n: none.length, trev: sum(none, trevOf), fresh: fresh.length, freshTrev: sum(fresh, trevOf), list: fresh.sort((a, b) => trevOf(b) - trevOf(a)).slice(0, 30).map(x => `${x.v.af || '코드 없음'} · ${x.v.afn || '이름 없음'} · 거래액 ${won(trevOf(x))}원`) } };
   }
   // 그날 마감 예상: 앞으로 쓸 돈(세팅 × 평소 소진율 − 지금까지 쓴 돈)은 최근 7일 ROAS 로 번다고 본다. 광고비 열이 없으면 시각 비율만큼 쓴 것으로 본다
   function dayEnd(F, r, set) {
@@ -977,7 +995,7 @@
     const M = T.month;
     const pot = T.limits.find(x => x.groups), Ms = pot ? pot.groups.map(k => T.months[k]) : [];
     if (pot && sum(Ms, x => x.rest) <= 0) add(2, '월 목표 초과', `${M.m}월 ${pot.groups.join(' + ')} 목표 ${won(sum(Ms, x => x.target))}원을 이미 다 썼거나 예정분까지 넘습니다. 목표대로면 하루에 쓸 수 있는 금액이 0원입니다. 예산을 더 받았다면 목표 파일을 고쳐 다시 넣어 주세요.`);
-    if (T.now && T.now.none.n) add(1, '당일 실적 중 읽지 못한 행', `${T.now.none.n}행(거래액 ${won(T.now.none.trev)}원)은 매체나 비용출처를 알 수 없거나 조정 대상이 아니라 뺐습니다. 오늘 새로 켠 AF코드는 로우에 들어온 뒤부터 이어집니다.`);
+    if (T.now && T.now.none.fresh) add(1, '당일 실적 중 읽지 못한 행', `${T.now.none.fresh}행(거래액 ${won(T.now.none.freshTrev)}원)은 로우에 아직 없는 AF코드이고, 이름으로도 시트의 어느 행인지 하나로 정하지 못해 뺐습니다. 로우에 들어온 뒤부터 이어집니다.`, T.now.none.list);
     if (!M.full) add(1, '이달 실적이 다 들어 있지 않음', '이달 1일부터의 로우가 없어 월 누적이 실제보다 작을 수 있습니다.');
     for (const r of T.scope) {
       if (r.sig.includes('UV 끊김')) add(2, 'UV 끊김', `${r.id} ${label(r)}: ${md(T.y)} 클릭 ${won(r.t1.clk)} · UV ${won(r.t1.uv)}. 랜딩 주소와 AF코드를 확인해 주세요.`);

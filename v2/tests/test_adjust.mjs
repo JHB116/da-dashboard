@@ -660,3 +660,13 @@ test('그 주 목표의 하루 평균: 포탈 + SNS만, 월말에서 끊긴 주�
   assert.equal(A.weekTarget(tg, '2026-12-27').day, 100000); assert.equal(A.weekTarget(tg, '2027-01-02').day, 100000); assert.equal(A.weekTarget(tg, '2027-01-12'), null); assert.equal(A.weekTarget({}, '2026-12-30'), null);
   const m = C.mergeTargets({ monthly: { TOTAL: { '2026-12': { spend: 1, rev: 1 } } } }, { monthly: { TOTAL: { '2026-12': { spend: 1, rev: 1 } } }, ...tg }, true); assert.equal(A.weekTarget(m, '2026-12-30').day, 125000);
 });
+test('당일 실적: 로우에 없는 새 AF코드는 이름으로 시트 행이나 같은 소재를 찾고, 하나로 정해지지 않으면 뺀다', () => {
+  const s = F.raw(), codes = F.RAW.map((_, i) => 'AF' + i); s.dims.af = codes; s.f.af = s.f.d.map((_, i) => i % codes.length); s.dims.afn = s.dims.afn.map(v => (v === '골프_배너(ADID)' ? 'M카카오비즈보드_겨울행사(ADID)_1' : v));
+  const sh = F.sheet(F.ROWS.map(r => (r && r[6] === '1001' ? [...r.slice(0, 2), r[2], '비즈보드', r[4], '새겨울(ADID)', ...r.slice(6)] : r)));
+  const go = (l, text) => build({ ...MONTH, X: A.indexRaw(C.prepare(s)), today: { date: '2026-12-22', hour: 10, text: 'AF코드\tAF코드이름\t주문고객수\t거래액\t첫구매고객수\n' + l.map(x => x.join('\t')).join('\n') } }, text);
+  const T = go([['NEW1', 'M카카오비즈보드_새겨울(ADID)_5', 1, '45,000', 0], ['NEW2', 'M카카오비즈보드_겨울행사(ADID)_7', 1, '10,000', 0], ['NEW3', 'M카카오비즈보드_모르는행사(ADID)_1', 1, '3,000', 0], ['AF14', '브랜딩', 1, '2,000', 0]], sh);
+  assert.equal(T.nowErr, ''); assert.equal(T.scope.find(r => r.grp === '새겨울(ADID)').now.trev, 45000); assert.equal(T.now.named.length, 2); assert.equal(T.now.all.카카오.trev, 55000);
+  assert.deepEqual([T.now.none.n, T.now.none.fresh, T.now.none.freshTrev], [2, 1, 3000]);
+  const a = T.alerts.find(x => x.title === '당일 실적 중 읽지 못한 행'); assert.match(a.text, /^1행\(거래액 3,000원\)/); assert.match(a.list.join(), /NEW3 · M카카오비즈보드_모르는행사\(ADID\)_1/);
+  assert.ok(!go([['AF14', '브랜딩', 1, '2,000', 0]], sh).alerts.some(x => /읽지 못한/.test(x.title)));      // 조정 대상이 아닌 매체만 남으면 알리지 않는다
+});
