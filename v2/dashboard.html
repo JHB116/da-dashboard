@@ -2099,7 +2099,7 @@ function adInputs(T, d) {
 // 목표 파일의 그 주 목표를 날짜 수로 나눈 금액
 function adEven(T) {
   const w = AJ.weekTarget(P.targets, C.iso(T.apply)), name = T === adT ? '이번 주' : '그 주';
-  if (!w) return `<p class="hint" style="margin:2px 0 0">${name} 목표가 저장돼 있지 않습니다. 목표 엑셀을 이 화면에 한 번 다시 끌어다 놓으면 ${name} 하루 평균 목표가 나옵니다.</p>`;
+  if (!w) return (P.targets || {}).weekly_media ? `<p class="hint" style="margin:2px 0 0">저장된 목표 파일(${esc(P.targets.file || '이름 없음')})에 ${AJ.md(T.apply)}이 든 주차의 포탈 · SNS 목표가 없습니다.</p>` : `<p class="hint" style="margin:2px 0 0">${name} 목표가 저장돼 있지 않습니다. 목표 엑셀을 이 화면에 한 번 다시 끌어다 놓으면 ${name} 하루 평균 목표가 나옵니다. 넣은 뒤에도 이 문구가 나오면 대시보드 서버가 옛 버전이니 앱을 재시작(Reboot app)한 뒤 다시 넣어 주세요.</p>`;
   return `<p style="margin:2px 0 0">${name} 목표는 하루 평균 <b>${adWon(w.day)}원</b>입니다 <span class="hint">(${AJ.md(w.from)}~${AJ.md(w.to)} 목표 ${adWon(w.spend)}원 ÷ ${w.days}일 · ${Object.entries(w.by).map(([k, v]) => `${esc(k)} ${adWon(v / w.days)}`).join(' · ')})</span></p>`;
 }
 function adSummary(T) {
