@@ -77,3 +77,11 @@ def test_config_moves_old_secrets(tmp_path):
     assert tf.config({}, store, old) == ('u', 'n', 's')
     tf.save((CFG[0], '새 "이름"', 'b\\c'), store, old)
     assert tf.config(None, store, old) == (CFG[0], '새 "이름"', 'b\\c')
+
+
+def test_today_saves_csv(tmp_path, capsys):
+    row = 'DK1,이름,거래액,"1,000"\n'
+    assert tf.today(tmp_path, CFG, lambda c: HEAD + row + 'DK1,이름,주문고객수,1\n', show=False) == 0
+    assert tf.decode((tmp_path / '당일실적.csv').read_bytes()).startswith(HEAD + row) and 'AF코드 1개' in capsys.readouterr().out
+    assert tf.today(tmp_path, CFG, lambda c: HEAD, show=False) == 1
+    assert 'DK1' in (tmp_path / '당일실적.csv').read_text(encoding='utf-8-sig')      # 빈 결과로 덮지 않는다

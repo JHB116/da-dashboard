@@ -10,6 +10,7 @@ import getpass
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -117,6 +118,41 @@ def setup():
     return 0
 
 
+def today(folder=None, cfg=None, get=None, show=True):
+    """★make_today.bat — 토큰으로 받아 backup/당일실적.csv 로 저장하고 그 파일을 탐색기에서 보여 준다 (배포된 대시보드에 끌어다 놓는 용도)"""
+    cfg = cfg or config()
+    if not cfg:
+        try:      # 첫 버전(set_tableau.bat)이 secrets.toml 에 적은 토큰
+            import tomllib
+            cfg = config(tomllib.loads(SECRETS.read_text(encoding='utf-8-sig')))
+        except (ImportError, OSError, ValueError):
+            pass
+    if not cfg:
+        print('[실패] 저장된 태블로 토큰이 없습니다. ★make_tableau.bat 를 먼저 한 번 실행해 주세요.')
+        return 1
+    print('태블로에서 당일 실적을 받는 중...')
+    try:
+        text = (get or rest)(cfg)
+    except SheetError as e:
+        print(f'\n[실패] {e}')
+        return 1
+    rows = [x for x in text.splitlines()[1:] if x.strip()]
+    if not rows:
+        print('\n[실패] 태블로에 오늘 실적이 아직 없습니다. 잠시 뒤 다시 받아 주세요.')
+        return 1
+    path = Path(folder or Path(__file__).resolve().parent / 'backup') / '당일실적.csv'
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('\n'.join([text.splitlines()[0], *rows]) + '\n', encoding='utf-8-sig')
+    except OSError:
+        print(f'\n[실패] {path} 를 저장하지 못했습니다. 엑셀에서 열려 있으면 닫고 다시 해 주세요.')
+        return 1
+    print(f"\n[성공] {time.strftime('%m/%d %H:%M')} 기준 AF코드 {len({x.split(',', 1)[0] for x in rows})}개를 받았습니다.\n{path}\n대시보드의 캠페인 조정 화면에 이 파일을 끌어다 놓아 주세요.")
+    if show and LOCAL:
+        subprocess.Popen(f'explorer /select,"{path}"')
+    return 0
+
+
 def downloads():
     """다운로드 폴더 — 다른 드라이브나 OneDrive 로 옮겼으면 윈도우 설정에 적힌 곳"""
     try:
@@ -172,4 +208,4 @@ def fetch(folder=None, wait=WAIT, step=0.5):
 
 
 if __name__ == '__main__':
-    sys.exit(setup())
+    sys.exit(today() if sys.argv[1:] == ['today'] else setup())
