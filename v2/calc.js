@@ -331,6 +331,51 @@
   }
   function sumTargets(list) { let sp = 0, rv = 0, n = 0; for (const t of list) if (t) { sp += t.spend; rv += t.rev; n++; } return n ? tgtOf(sp, rv) : null; }
 
+  // ── 목표 엑셀에서 매체별 주차 목표 읽기 (브라우저에서 바로) ─────────
+  // 서버(targets.py)와 같은 규칙. 서버가 옛 버전으로 켜져 있어도 읽히게 화면에서도 읽는다
+  async function xlsxSheets(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength), dec = new TextDecoder(), files = {};
+    let e = b.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('엑셀(.xlsx) 파일이 아닙니다');
+    for (let i = 0, p = v.getUint32(e + 16, true); i < v.getUint16(e + 10, true); i++) {
+      const n = v.getUint16(p + 28, true); files[dec.decode(b.subarray(p + 46, p + 46 + n))] = { how: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), at: v.getUint32(p + 42, true) };
+      p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    const text = async name => {
+      const f = files[name]; if (!f) return '';
+      const s = f.at + 30 + v.getUint16(f.at + 26, true) + v.getUint16(f.at + 28, true), d = b.subarray(s, s + f.size);
+      return f.how === 0 ? dec.decode(d) : new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    };
+    const un = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, k) => String.fromCodePoint(+k)).replace(/&amp;/g, '&');
+    const at = (tag, k) => { const m = tag.match(new RegExp(`(?:^|\\s)${k}="([^"]*)"`)); return m ? un(m[1]) : ''; }, ts = s => un([...s.replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m => m[1]).join(''));
+    const rel = {}; for (const m of (await text('xl/_rels/workbook.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)) rel[at(m[0], 'Id')] = at(m[0], 'Target').replace(/^\/?(xl\/)?/, 'xl/');
+    const list = [...(await text('xl/workbook.xml')).matchAll(/<sheet\s[^>]*>/g)].map(m => ({ name: at(m[0], 'name').trim(), path: rel[at(m[0], 'r:id')] })), ss = [...(await text('xl/sharedStrings.xml')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => ts(m[1]));
+    const rows = async path => [...(await text(path)).matchAll(/<row[\s>][\s\S]*?<\/row>/g)].map(r => {
+      const o = []; for (const c of r[0].matchAll(/<c(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const t = at(c[1] || '', 't'), x = c[2] || '', val = (x.match(/<v[^>]*>([\s\S]*?)<\/v>/) || [])[1], col = [...at(c[1] || '', 'r').replace(/\d/g, '')].reduce((a, q) => a * 26 + q.charCodeAt(0) - 64, 0) - 1;
+        o[col < 0 ? o.length : col] = t === 's' ? ss[+val] : t === 'inlineStr' ? ts(x) : val == null ? '' : un(val);
+      } return Array.from(o, q => (q == null ? '' : String(q).trim()));
+    });
+    return { list, rows };
+  }
+  async function weeklyMedia(bytes) {
+    const { list, rows } = await xlsxSheets(bytes), media = ['SNS', '버즈빌', '포탈'], pick = ['통합_전체', '누계'], out = {}; let why = '';
+    for (const s of [...list].sort((a, b) => (pick.indexOf(b.name) >= 0) - (pick.indexOf(a.name) >= 0) || pick.indexOf(a.name) - pick.indexOf(b.name))) {
+      const l = await rows(s.path), h = l.findIndex(r => r.includes('기간') && r.includes('광고유형') && r.includes('광고비')); if (h < 0) continue;
+      const k = Object.fromEntries(['연도', '월', '기간', '광고유형', '광고비', '거래액'].map(x => [x, l[h].indexOf(x)])), last = {}, n = v => +String(v || '').replace(/[,원\s]/g, '') || 0, types = new Set(); let hit = 0;
+      for (const r of l.slice(h + 1)) {
+        for (const x of ['연도', '월', '기간']) if (k[x] >= 0 && r[k[x]]) last[x] = r[k[x]];      // 합쳐진 칸은 위의 값
+        const g = r[k.광고유형] || '', md = media.find(x => g.toUpperCase() === x), w = String(last.기간 || '').match(/\((\d{1,2})\/(\d{1,2})/), y = n(String(last.연도 || '').replace('년', '')), m = n(String(last.월 || '').replace('월', '')), sp = n(r[k.광고비]), rv = n(r[k.거래액]); if (g) types.add(g);
+        if (!md || !w || /TOTAL/i.test(last.기간) || !y || !m || !(sp || rv)) continue;
+        const p2 = q => String(q).padStart(2, '0'), ym = `${y}-${p2(m)}`, d = `${y}-${p2(w[1])}-${p2(w[2])}`, a = (out[md] || (out[md] = {}))[ym] || (out[md][ym] = []), z = a.find(q => q[0] === d);
+        if (z) { z[1] += sp; z[2] += rv; } else a.push([d, sp, rv]); hit++;
+      }
+      if (hit) { for (const q of Object.values(out)) for (const a of Object.values(q)) a.sort((x, z) => (x[0] < z[0] ? -1 : 1)); return { weekly_media: out }; }
+      why = why || `'${s.name}' 시트에서 SNS · 포탈의 주차 행을 찾지 못했습니다(광고유형: ${[...types].slice(0, 6).join(', ') || '비어 있음'})`;
+    }
+    return { why: why || `기간 · 광고유형 · 광고비 열이 있는 시트가 없습니다(시트: ${list.map(s => s.name).slice(0, 12).join(', ')})` };
+  }
+
   // ── 백업 합치기 ────────────────────────────────────────────────────
   // 브라우저에 저장된 백업(base)에 새 백업(add)을 합친다
   //  - add 가 24년 파일(lock 있음): base 의 고정 구간(~lock) 전체와 add 의 날짜를 add 로 교체
@@ -521,7 +566,7 @@
   const api = {
     BASE, METRIC_LIST, METRIC, SUMMARY, DETAIL, COST_BUCKETS, EVENTS, WD,
     normCost, bucketValues, div, pct, dnum, iso, dow, monthDays, weekInfo,
-    goalYear, mergeTargets, prepare, nameMatcher, rowTest, daily, emptySeries, periods, curIdx, compareIdx, rangeIdx, cmpLabel, cmpName, sumIdx, value,
+    goalYear, mergeTargets, weeklyMedia, prepare, nameMatcher, rowTest, daily, emptySeries, periods, curIdx, compareIdx, rangeIdx, cmpLabel, cmpName, sumIdx, value,
     mergeBackup, mergeAf, mergeQuality, tree, children, keyWhere, periodTarget, rangeTarget, sumTargets, fmtNum, fmt, unit, scaled, signed, additive,
   };
   root.DaCalc = api;

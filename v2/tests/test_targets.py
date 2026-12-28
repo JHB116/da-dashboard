@@ -35,6 +35,10 @@ def test_targets_match_old(tmp_path):
     for ym, l in n['weekly_rows'].items():          # 매체별 주차 목표의 합 = 전체
         for i, (d, sp, _) in enumerate(l):
             assert abs(sum(m[ym][i][1] for m in n['weekly_media'].values()) - sp) < 1 and all(m[ym][i][0] == d for m in n['weekly_media'].values())
+    js = subprocess.run(['node', '-e', '''      // 화면이 엑셀에서 직접 읽은 값 = 서버가 읽은 값
+      require(process.argv[1]).weeklyMedia(new Uint8Array(require('fs').readFileSync(process.argv[2]))).then(w => console.log(JSON.stringify(w)));''',
+        str(HERE.parent / 'calc.js'), str(f)], capture_output=True, check=True, text=True).stdout
+    assert json.loads(js)['weekly_media'] == n['weekly_media']
     for k, v in n['weekly'].items():
         iso = pd.Timestamp(k).isocalendar()
         assert abs(o['weekly'][(int(iso[0]), int(iso[1]))]['spend'] - v['spend']) < 1
