@@ -1,5 +1,5 @@
 # DA dashboard v2 - update: download the latest main ZIP from GitHub and replace the da-dashboard-main folder.
-# Keeps v2\backup, v2\raw, v2\data (cache) and v2\.streamlit\secrets.toml. Copies the new make_*.bat next to the updater.
+# Keeps v2\backup, v2\raw, v2\data (cache) and v2\.streamlit\secrets.toml. Copies the new make_*.bat and run_dashboard.bat next to the updater.
 param([Parameter(Mandatory = $true)][string]$Dst, [string]$OldV2 = '', [string]$BatDir = '')
 $ErrorActionPreference = 'Stop'
 $url = 'https://github.com/JHB116/da-dashboard/archive/refs/heads/main.zip'
@@ -37,7 +37,7 @@ try {
   if (Test-Path $old) { Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue }
   if ($BatDir) {
     # new backup .bat files next to the updater (the updater itself is left as is while it runs)
-    Get-ChildItem -Path (Join-Path $Dst 'v2') -Filter '*make_*.bat' | ForEach-Object { Copy-Item $_.FullName -Destination $BatDir -Force }
+    Get-ChildItem -Path (Join-Path $Dst 'v2') -Filter '*.bat' | Where-Object { $_.Name -like '*make_*.bat' -or $_.Name -like '*run_dashboard.bat' } | ForEach-Object { Copy-Item $_.FullName -Destination $BatDir -Force }
   }
   Remove-Item $zip -Force -ErrorAction SilentlyContinue
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

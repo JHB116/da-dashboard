@@ -7,7 +7,7 @@ dashboard.html 을 화면 가득 띄운다. 실적 데이터는 저장소에도 
 - 리뷰 메모: 처음엔 화면의 규칙 기반 초안. Gemini 키(Streamlit Secrets 의 GEMINI_API_KEY)가 있으면 '초안 다시 쓰기'를 눌렀을 때만 서버가 Gemini 로 쓴다.
   Gemini 에는 화면이 계산한 요약 숫자만 보낸다.
 - 예산시트 · 미디어믹스: 화면(캠페인 조정)이 넘긴 구글 시트 링크를 서버가 대신 내려받아 그 주차 탭(budget_sheet.py) · 타겟팅 내역(media_mix.py)만 돌려준다. 저장하지 않는다.
-- 태블로 당일 실적: PC 에서 열었을 때만, 토큰으로 바로 받거나(set_tableau.bat) 브라우저가 방금 내려받은 CSV 를 다운로드 폴더에서 읽어 돌려준다(today_file.py).
+- 태블로 당일 실적: PC 에서 열었을 때만, 토큰으로 바로 받거나(★make_tableau.bat) 브라우저가 방금 내려받은 CSV 를 다운로드 폴더에서 읽어 돌려준다(today_file.py).
 - 목표 파일: 화면에 끌어다 놓은 엑셀을 서버가 읽어 목표 숫자만 돌려준다(targets.py). 저장하지 않는다.
 기존 대시보드(저장소 루트 dashboard.py)와는 따로 배포한다.
 """
