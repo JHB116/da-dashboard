@@ -342,7 +342,7 @@
     if (!a || !b) return b || a || null;
     const last = t => Object.values(t.monthly || {}).flatMap(o => Object.keys(o || {})).sort().pop() || '';
     const newer = only || (a.at && b.at ? b.at >= a.at : last(a) !== last(b) ? last(b) > last(a) : !!b.at || !a.at), w = newer ? b : a, l = newer ? a : b, out = { ...l, ...w };
-    for (const k of ['monthly', 'monthly_media']) if (l[k] || w[k]) { const o = out[k] = { ...(w[k] || {}) }; for (const [g, v] of Object.entries(l[k] || {})) o[g] = { ...v, ...(o[g] || {}) }; }
+    for (const k of ['monthly', 'monthly_media', 'weekly_media']) if (l[k] || w[k]) { const o = out[k] = { ...(w[k] || {}) }; for (const [g, v] of Object.entries(l[k] || {})) o[g] = { ...v, ...(o[g] || {}) }; }
     for (const k of ['weekly', 'weekly_rows']) if (l[k] || w[k]) out[k] = { ...(l[k] || {}), ...(w[k] || {}) };
     if (l.yearly || w.yearly) { const o = out.yearly = { ...(l.yearly || {}) }; for (const [y, v] of Object.entries(w.yearly || {})) if (!o[y] || (v.ts || 0) >= (o[y].ts || 0)) o[y] = v; }   // 고정한 연간 목표 — 월 목표 파일을 새로 넣어도 남는다
     return out;

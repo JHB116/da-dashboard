@@ -2096,10 +2096,11 @@ function adInputs(T, d) {
   return `<div class="ad-in" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">${a}${b}</div>${c}</div>`;
 }
 // 오늘 하루에 쓸 금액부터 — 월 목표에서 나온 계산은 접어 둔다
-// 이달에 얼마를 썼는지와 상관없이, 월 목표를 날짜 수로 똑같이 나눈 금액
+// 목표 파일의 그 주 목표를 날짜 수로 나눈 금액
 function adEven(T) {
-  const Ms = AJ.GROUPS.map(g => T.months[g.key]).filter(M => M.target), t = Ms.reduce((a, M) => a + M.target, 0); if (!t) return '';
-  return `<p style="margin:2px 0 0">목표상 원래 하루 평균은 <b>${adWon(t / Ms[0].dim)}원</b>입니다 <span class="hint">(${Ms[0].m}월 목표 ${adWon(t)}원 ÷ ${Ms[0].dim}일 · ${Ms.map(M => `${esc(M.key)} ${adWon(M.even)}`).join(' · ')})</span></p>`;
+  const w = AJ.weekTarget(P.targets, C.iso(T.apply)), name = T === adT ? '이번 주' : '그 주';
+  if (!w) return `<p class="hint" style="margin:2px 0 0">${name} 목표가 저장돼 있지 않습니다. 목표 엑셀을 이 화면에 한 번 다시 끌어다 놓으면 ${name} 하루 평균 목표가 나옵니다.</p>`;
+  return `<p style="margin:2px 0 0">${name} 목표는 하루 평균 <b>${adWon(w.day)}원</b>입니다 <span class="hint">(${AJ.md(w.from)}~${AJ.md(w.to)} 목표 ${adWon(w.spend)}원 ÷ ${w.days}일 · ${Object.entries(w.by).map(([k, v]) => `${esc(k)} ${adWon(v / w.days)}`).join(' · ')})</span></p>`;
 }
 function adSummary(T) {
   const L = T.linked, ck = adCk, eff = T.mode === 'eff', unit = T.P.unit, ms = AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)), day = AJ.spanName(T) + (T.span > 1 ? ' 하루' : '');

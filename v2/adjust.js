@@ -601,6 +601,17 @@
     return { ...g, roas: g.roas || auto(months.포탈), SNS: { ...s, roas: s.roas || auto(months.SNS) } };
   }
   const monthEnd = n => { const d = C.iso(n), y = +d.slice(0, 4), m = +d.slice(5, 7); return C.dnum(d.slice(0, 8) + '01') + C.monthDays(y, m) - 1; };
+  // 목표 파일의 그 주 포탈 · SNS 목표 → 하루 평균. 주는 일요일과 월말에서 끊긴다. 없으면 null
+  function weekTarget(tg, day) {
+    const n = C.dnum(day), out = { by: {}, spend: 0 };
+    for (const g of GROUPS) {
+      const l = ((((tg || {}).weekly_media || {})[g.key] || {})[day.slice(0, 7)] || []).filter(r => r[1] > 0).map(r => [C.dnum(r[0]), r[1]]), w = l.find(([a]) => a <= n && n <= a + (7 - C.dow(a)) % 7);
+      if (w) { out.from = w[0]; out.by[g.key] = w[1]; out.spend += w[1]; }
+    }
+    if (!out.spend) return null;
+    out.to = Math.min(monthEnd(out.from), out.from + (7 - C.dow(out.from)) % 7); out.days = out.to - out.from + 1; out.day = out.spend / out.days;
+    return out;
+  }
   // 평일 공휴일(대체공휴일 · 근로자의 날 포함). 임시공휴일과 회사 휴무는 없으니 화면에서 마지막 날을 고친다
   const OFF = new Set(`2026-09-24 2026-09-25 2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-03 2027-05-05 2027-05-13 2027-07-19 2027-08-16
     2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27 2028-01-26 2028-01-27 2028-01-28 2028-03-01
@@ -1348,7 +1359,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
