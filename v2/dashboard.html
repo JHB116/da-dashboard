@@ -1454,7 +1454,6 @@ function renderSummary(main) {
     <div class="grp">${main0[0]}</div><div class="tiles">${main0[1].map(tile).join('')}</div>
     <div class="bar2 grp-tg"><span class="field">다른 지표</span>${rest.map(([g]) => `<button class="chip" data-grp="${esc(g)}" aria-pressed="${open.has(g)}" >${esc(g)}</button>`).join('')}<button class="lnk" data-grp-all="${rest.every(([g]) => open.has(g)) ? '0' : '1'}">${rest.every(([g]) => open.has(g)) ? '모두 접기' : '모두 보기'}</button></div>
     ${rest.filter(([g]) => open.has(g)).map(([g, ks]) => `<div class="grp">${g}</div><div class="tiles">${ks.map(tile).join('')}</div>`).join('')}</section>`;
-  h += goalHTML(at.y);
   const ys = yearSeries(s, ps, sh, at);
   const draft = draftCards(c, sAt, c.custom ? sCu : sY1, c.custom ? '비교 기간' : '전년', c.custom ? c.cmpIdx : y1Idx, atCur, tgt) + '\n\n' + draftTrend(c, ys);
   h += `<section>${memoHTML('summary', '리뷰 메모', at, draft)}</section>`;
@@ -1464,6 +1463,7 @@ function renderSummary(main) {
     ${CHART_GROUPS.map(([g, ks]) => `<div class="grp">${g}</div><div class="charts${ks.length === 3 ? ' c3' : ''}">${ks.map(k => `<div class="card cc"><div class="cc-t">${C.METRIC[k].n}<span class="hint">${C.unit(C.METRIC[k], S.mode)}</span></div><div class="cc-b" id="ch-${k}"></div></div>`).join('')}</div>`).join('')}</section>`;
   h += '<section id="mdSec"></section><section id="bkSec"></section><section id="bpSec"></section>';
   h += periodTableHTML(c);
+  h += goalHTML(at.y);
   h += notes();
   main.innerHTML = h;
   drawYearCharts(ys, CHART_KEYS, 'ch-');
