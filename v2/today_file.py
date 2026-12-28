@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""태블로 당일 실적 CSV (run_dashboard.bat 로 연 PC 에서만 — 태블로는 사내망에서만 열린다)
+r"""태블로 당일 실적 CSV (run_dashboard.bat 로 연 PC 에서만 — 태블로는 사내망에서만 열린다)
 
-1) 개인용 액세스 토큰이 있으면(set_tableau.bat → .streamlit/secrets.toml) 태블로 REST API 로 바로 받는다.
-   토큰은 secrets.toml 에 함께 적힌 주소로만 보낸다(화면이 넘긴 주소는 쓰지 않는다).
+1) 개인용 액세스 토큰이 있으면(★make_tableau.bat) 태블로 REST API 로 바로 받는다.
+   토큰은 함께 저장한 주소로만 보낸다(화면이 넘긴 주소는 쓰지 않는다).
+   대시보드 폴더가 OneDrive 안이면 토큰까지 올라가므로 이 PC 의 AppData\Local\da-dashboard 에 따로 저장한다.
 2) 토큰이 없으면 로그인된 브라우저가 방금 내려받은 파일을 다운로드 폴더에서 찾는다. 새로 생긴 AF코드 표만 읽고, 파일은 건드리지 않는다.
 """
 import getpass
@@ -24,16 +25,23 @@ WAIT, MARGIN, MAX = 75, 10, 20_000_000      # 화면은 90초까지 기다린다
 
 API = '3.23'      # 태블로 서버 2024.2 부터. 더 새 서버도 받아 준다
 KEYS = ('TABLEAU_URL', 'TABLEAU_TOKEN_NAME', 'TABLEAU_TOKEN_SECRET')
-SECRETS = Path(__file__).resolve().parent / '.streamlit' / 'secrets.toml'
+SECRETS = Path(__file__).resolve().parent / '.streamlit' / 'secrets.toml'      # 첫 버전이 토큰을 적던 곳
+STORE = Path(os.environ.get('LOCALAPPDATA') or Path.home() / '.config') / 'da-dashboard' / 'tableau.json'
 
 
-def config(secrets):
-    """Secrets 의 태블로 화면 주소 · 토큰 이름 · 비밀값. 하나라도 없으면 None"""
-    try:
-        c = tuple(str(secrets.get(k) or '').strip() for k in KEYS)
-    except Exception:  # noqa: BLE001 - secrets.toml 이 아예 없을 때
-        return None
-    return c if all(c) else None
+def config(secrets=None, store=STORE, old=SECRETS):
+    """저장한 태블로 화면 주소 · 토큰 이름 · 비밀값. 하나라도 없으면 None. secrets.toml 에 적힌 예전 값은 새 위치로 옮긴다"""
+    for src in (lambda: json.loads(store.read_text(encoding='utf-8')), lambda: secrets):
+        try:
+            v = src()
+            c = tuple(str(v.get(k) or '').strip() for k in KEYS)
+        except Exception:  # noqa: BLE001 - 파일이나 secrets.toml 이 아예 없을 때
+            continue
+        if all(c):
+            if v is secrets:
+                save(c, store, old)
+            return c
+    return None
 
 
 def parts(url):
@@ -76,7 +84,7 @@ def rest(cfg, call=_call):
                 pass
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise SheetError('태블로 토큰이 만료됐거나 틀립니다. 토큰을 새로 만들어 set_tableau.bat를 다시 실행해 주세요') from e
+            raise SheetError('태블로 토큰이 만료됐거나 틀립니다. 토큰을 새로 만들어 ★make_tableau.bat를 다시 실행해 주세요') from e
         raise SheetError(f'태블로 {step} 중 오류가 났습니다 (HTTP {e.code})') from e
     except OSError as e:
         raise SheetError('태블로에 접속하지 못했습니다. 사내망(VPN)에 연결돼 있는지 확인해 주세요') from e
@@ -84,17 +92,20 @@ def rest(cfg, call=_call):
         raise SheetError(f'태블로 {step} 응답을 읽지 못했습니다') from e
 
 
-def save(cfg, path=SECRETS):
-    """secrets.toml 의 다른 값은 그대로 두고 태블로 값만 바꾼다. 최상위 값은 [표] 보다 앞에 있어야 해서 맨 위에 적는다"""
-    old = path.read_text(encoding='utf-8-sig').splitlines() if path.exists() else []
-    keep = [x for x in old if not re.match(r'\s*(' + '|'.join(KEYS) + r')\s*=', x)]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('\n'.join([f'{k} = {json.dumps(v)}' for k, v in zip(KEYS, cfg)] + keep) + '\n', encoding='utf-8')
+def save(cfg, store=STORE, old=SECRETS):
+    """이 PC 에만 저장하고, secrets.toml 에 예전 토큰이 남아 있으면 그 줄만 지운다"""
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps(dict(zip(KEYS, cfg)), ensure_ascii=False), encoding='utf-8')
+    if old.exists():
+        lines = old.read_text(encoding='utf-8-sig').splitlines()
+        keep = [x for x in lines if not re.match(r'\s*(' + '|'.join(KEYS) + r')\s*=', x)]
+        if keep != lines:
+            old.write_text('\n'.join(keep) + '\n', encoding='utf-8')
 
 
 def setup():
-    """set_tableau.bat — 물어보고, 실제로 받아 본 뒤에만 저장한다"""
-    print('태블로 당일 실적 연결 (토큰은 이 PC 의 v2\\.streamlit\\secrets.toml 에만 저장됩니다)\n')
+    """★make_tableau.bat — 물어보고, 실제로 받아 본 뒤에만 저장한다"""
+    print(f'태블로 당일 실적 연결 (토큰은 이 PC 의 {STORE} 에만 저장됩니다)\n')
     cfg = (input('1) 태블로 당일실적 화면 주소: ').strip(), input('2) 토큰 이름: ').strip(), getpass.getpass('3) 토큰 비밀값 (붙여넣어도 화면에 안 보입니다): ').strip())
     try:
         text = rest(cfg)
@@ -102,7 +113,7 @@ def setup():
         print(f'\n[실패] {e}\n저장하지 않았습니다.')
         return 1
     save(cfg)
-    print(f"\n[성공] {max(0, len(text.splitlines()) - 1)}줄을 받았습니다. 열: {text.splitlines()[0] if text else ''}\n저장했습니다. run_dashboard.bat 를 다시 열어 주세요.")
+    print(f"\n[성공] {max(0, len(text.splitlines()) - 1)}줄을 받았습니다. 열: {text.splitlines()[0] if text else ''}\n저장했습니다. 대시보드가 열려 있으면 닫고 run_dashboard.bat 로 다시 열어 주세요.")
     return 0
 
 

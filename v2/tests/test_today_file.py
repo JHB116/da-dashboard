@@ -68,11 +68,12 @@ def test_rest():
         tf.rest(CFG, server([], fail='signin'))
 
 
-def test_save_keeps_other_secrets(tmp_path):
-    p = tmp_path / '.streamlit' / 'secrets.toml'
-    tf.save(CFG, p)
-    p.write_text('GEMINI_API_KEY = "g"\n' + p.read_text(encoding='utf-8') + '[x]\na = 1\n', encoding='utf-8')
-    tf.save((CFG[0], '새 "이름"', 'b\\c'), p)
-    got = tomllib.loads(p.read_text(encoding='utf-8'))
-    assert tf.config(got) == (CFG[0], '새 "이름"', 'b\\c') and got['GEMINI_API_KEY'] == 'g' and got['x'] == {'a': 1}
-    assert tf.config({}) is None
+def test_config_moves_old_secrets(tmp_path):
+    store, old = tmp_path / 'local' / 'tableau.json', tmp_path / 'secrets.toml'
+    assert tf.config({}, store, old) is None
+    old.write_text('TABLEAU_URL = "u"\nTABLEAU_TOKEN_NAME = "n"\nTABLEAU_TOKEN_SECRET = "s"\nGEMINI_API_KEY = "g"\n[x]\na = 1\n', encoding='utf-8')
+    assert tf.config(tomllib.loads(old.read_text(encoding='utf-8')), store, old) == ('u', 'n', 's')
+    assert tomllib.loads(old.read_text(encoding='utf-8')) == {'GEMINI_API_KEY': 'g', 'x': {'a': 1}}
+    assert tf.config({}, store, old) == ('u', 'n', 's')
+    tf.save((CFG[0], '새 "이름"', 'b\\c'), store, old)
+    assert tf.config(None, store, old) == (CFG[0], '새 "이름"', 'b\\c')
