@@ -12,6 +12,7 @@ dashboard.html 을 화면 가득 띄운다. 실적 데이터는 저장소에도 
 """
 import base64
 import datetime as dt
+import importlib
 from pathlib import Path
 
 import streamlit as st
@@ -21,6 +22,13 @@ import budget_sheet as bs
 import gemini_memo as gm
 import media_mix as mm
 import targets as tgm
+
+# 새 버전을 올려도 켜져 있는 서버는 이 모듈들을 옛 코드로 계속 쓴다(화면만 새것이 된다). 파일이 바뀌었으면 다시 읽는다
+for _m in (bs, gm, mm, tgm):      # mm 이 bs 를 쓰므로 bs 가 먼저
+    _src = Path(_m.__file__).read_bytes()
+    if getattr(_m, 'LOADED', None) != _src:
+        importlib.reload(_m)
+        _m.LOADED = _src
 
 ROOT = Path(__file__).resolve().parent
 SCRIPTS = ('calc.js', 'adjust.js', 'sales.js', 'bench.js')      # dashboard.html 이 <script src="…"></script> 로 부르는 파일들
