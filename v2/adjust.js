@@ -388,6 +388,52 @@
     return rows.filter(r => r.tgt).length;
   }
 
+  // 드릴다운의 최적화 · 타겟팅 단계: 로우 행마다 미디어믹스 행을 찾아 값을 붙인다 → {opt: {vals, f}, tgt: {vals, f}, hit}
+  // 매체 · 상품 · 기획전번호가 같은 행 가운데 비용출처 → 타겟 표기(ADID/관심사) → 그룹 · 캠페인 이름 → 집행 기간 순으로 좁힌다. 그래도 값이 여럿이면 '또는'으로 함께 적는다
+  // 로우 날짜가 믹스 기간 밖이면 MIX_GAP 일 안의 가장 가까운 기간을 쓴다. 번호가 없는 행은 이름이 맞을 때만 잇는다
+  const MIX_NONE = '(미디어믹스에 없음)', MIX_BLANK = '(미디어믹스에 안 적힘)', MIX_GAP = 60;
+  function mixDims(ds, mix) {
+    const D = k => ds.dims[k] || [''], at = (k, i) => (ds.dims[k] ? ds.f[k][i] : 0), put = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+    const by = new Map(), loose = new Map();
+    for (const x of (mix && mix.rows) || []) {
+      const m = mediaOf(x.media); if (!m || !x.from || !x.to) continue;
+      const o = { opt: x.opt || '', tgt: x.text || '', m, p: productOf(m, x.product), s: srcOf(x.src), no: pnoOf(x.pno), t: tgOf(x.grp), g: igCore(x.grp), c: igCore(x.camp), tag: igTag({ sub: x.camp, grp: x.grp }), a: C.dnum(x.from), b: C.dnum(x.to) };
+      put(by, `${m}|${o.no}`, o); put(loose, m, o);
+    }
+    const mdv = D('md').map(mediaOf), prv = D('pr'), srcv = D('src').map(srcOf), pnov = D('pno').map(pnoOf);
+    // 한 묶음(이름이 모두 같은 로우)의 후보 — 날짜는 아직 보지 않는다
+    function cands(i) {
+      const m = mdv[at('md', i)], nm = ['afn', 'sub', 'camp'].map(k => D(k)[at(k, i)] || ''), s = srcv[at('src', i)]; if (!s) return [];
+      const p = productOf(m, prv[at('pr', i)]) || productOf(m, D('md')[at('md', i)]) || (m === IG ? productOf(m, nm.join(' ')) : null); if (!p && m !== IG) return [];
+      const no = pnov[at('pno', i)] || ((/(?:^|\D)(1\d{5})(?!\d)/.exec([...nm, D('bp')[at('bp', i)]].join('|')) || [])[1] || ''), tg = nm.map(tgOf).find(Boolean) || '';
+      const all = sq(nm.join('|')).toLowerCase().replace(/[_\-·]/g, ''), tagAll = igSame(all), len = g => (g.length > 1 && all.includes(g) ? g.length : 0);
+      const fit = l => l.filter(x => (m === IG || x.p === p) && (!x.t || !tg || x.t === tg));
+      let l = no ? fit(by.get(`${m}|${no}`) || []) : [];
+      const same = l.filter(x => x.s === s); l = same.length ? same : l.filter(x => x.s === 'e영업' || x.s === '브랜드비용');      // 시트는 e영업인데 로우가 거래액확대로 적힌 경우만 비용출처가 달라도 잇는다
+      if (!l.length) l = fit(loose.get(m) || []).filter(x => x.s === s && (!no || !x.no) && Math.max(len(x.g), len(x.c)) >= 4);
+      return l.map(x => ({ x, n: len(x.g) * 2 + len(x.c) + (x.tag.length > 1 && tagAll.includes(x.tag) ? 3 : 0) + (m === IG && p && x.p === p ? 0.5 : 0) }));
+    }
+    const near = (x, n) => (n < x.a ? x.a - n + 0.5 : n > x.b ? n - x.b : 0);      // 거리가 같으면 앞선 기간
+    function pick(l, n, k) {
+      l = l.filter(o => near(o.x, n) <= MIX_GAP); if (!l.length) return MIX_NONE;
+      const top = Math.max(...l.map(o => o.n)); l = l.filter(o => o.n === top && o.x[k]);      // 그룹을 먼저 정한다. 빈칸이라고 옆 그룹의 값을 쓰지 않는다
+      if (!l.length) return MIX_BLANK;
+      const d = Math.min(...l.map(o => near(o.x, n)));
+      return [...new Set(l.filter(o => near(o.x, n) === d).map(o => o.x[k]))].sort().join(' 또는 ');
+    }
+    const mk = () => { const vals = [MIX_NONE], ix = new Map([[MIX_NONE, 0]]); return { vals, f: new Int32Array(ds.n), id: v => { let j = ix.get(v); if (j === undefined) { ix.set(v, j = vals.length); vals.push(v); } return j; } }; };
+    const opt = mk(), tgt = mk(), hit = new Uint8Array(ds.n), memo = new Map(), keys = ['md', 'pr', 'src', 'pno', 'sub', 'camp', 'afn', 'bp'].filter(k => ds.dims[k]);
+    if (by.size) for (let i = 0; i < ds.n; i++) {
+      if (!mdv[at('md', i)]) continue;
+      let k = ''; for (const q of keys) k += ds.f[q][i] + '|';
+      let g = memo.get(k); if (!g) memo.set(k, g = { l: cands(i), d: new Map() });
+      if (!g.l.length) continue;
+      const n = ds.dn[ds.f.d[i]]; let r = g.d.get(n); if (!r) g.d.set(n, r = [opt.id(pick(g.l, n, 'opt')), tgt.id(pick(g.l, n, 'tgt'))]);
+      opt.f[i] = r[0]; tgt.f[i] = r[1]; hit[i] = r[0] || r[1] ? 1 : 0;
+    }
+    return { opt: { vals: opt.vals, f: opt.f }, tgt: { vals: tgt.vals, f: tgt.f }, hit };
+  }
+
   // 톡채널검색 첫구매에 하루 드는 돈: 시트에 행이 있으면 세팅 금액, 없으면 최근 7일 평균
   function channelSearch(X, sheet, y, apply) {
     const l = X.chs || [], rs = sheet.rows.filter(r => !r.scope && r.media === '카카오' && !['e영업', '브랜드비용'].includes(r.src) && /채널검색/.test(sq([r.product, r.sub, r.grp].join(' '))));
@@ -1348,7 +1394,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);

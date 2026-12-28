@@ -99,7 +99,7 @@ def read_budget(req):
 
 
 SERVE = {'budget_sheet': read_budget, 'targets': read_targets,
-         'media_mix': lambda req: {'mix': mm.fetch(req.get('link') or mix_link, req.get('apply', ''))}}
+         'media_mix': lambda req: {'mix': mm.fetch(req.get('link') or mix_link, req.get('apply', ''), wide=bool(req.get('wide')))}}
 if isinstance(request, dict) and request.get('type') in SERVE and request.get('id'):
     rid = str(request['id'])[:100]
     if rid != st.session_state.get('sheet_last_id'):

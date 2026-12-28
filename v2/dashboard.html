@@ -1481,11 +1481,13 @@ function drawYearCharts(ys, keys, prefix) {
 // 2. 드릴다운 — 단계(기본: 비용출처 › 채널 › 매체 › 상품 › 캠페인)를 펼치는 표 · 이름을 누르면 추이
 //    순서 · 지표는 기존 DA 대시보드 '펼쳐보기 실적', 화면은 광고 신규 실적 대시보드 '광고 드릴다운'과 같다
 // ════════════════════════════════════════════════════════════════════
-const DIM_NAME = { src: '비용출처', ch: '채널', md: '매체', pr: '상품', camp: '캠페인', sub: '하위캠페인', bpu: '부서(BPU)', cat: '카테고리', dev: '디바이스', pno: '기획전번호', bp: '브랜드/기획전', tg: '대상여부', at: '광고유형', af: 'AF코드', afn: 'AF코드이름', pd: '기간(일)', pw: '기간(주)', pm: '기간(월)' };
+const DIM_NAME = { src: '비용출처', ch: '채널', md: '매체', pr: '상품', camp: '캠페인', sub: '하위캠페인', bpu: '부서(BPU)', cat: '카테고리', dev: '디바이스', pno: '기획전번호', bp: '브랜드/기획전', tg: '대상여부', at: '광고유형', af: 'AF코드', afn: 'AF코드이름', mopt: '최적화', mtgt: '타겟팅', pd: '기간(일)', pw: '기간(주)', pm: '기간(월)' };
 const DRILL_CORE = ['cost', 'nrev', 'roas', 'trev', 'troas', 'imp', 'clk', 'ctr', 'cpc', 'uv', 'crt', 'join', 'jcpa', 'fp', 'fcpa', 'nbr'];
-const NO_DELTA_DIMS = new Set(['camp', 'sub', 'pno', 'af', 'afn']);   // 매년 바뀌는 캠페인 · 하위캠페인 · 기획전 · 소재는 증감을 달지 않는다 (기존과 같다)
+const NO_DELTA_DIMS = new Set(['camp', 'sub', 'pno', 'af', 'afn', 'mopt', 'mtgt']);   // 매년 바뀌는 캠페인 · 하위캠페인 · 기획전 · 소재는 증감을 달지 않는다 (기존과 같다)
 const PERIOD_DIMS = new Set(['pd', 'pw', 'pm']);
 const AF_DIMS = new Set(['af', 'afn']);
+const MIX_DIMS = new Set(['mopt', 'mtgt']);          // 미디어믹스의 최적화 · 타겟팅 (adjust.js mixDims 가 로우 행에 잇는다)
+const DRILL_MAX_DIMS = 8;
 const DRILL_MAX_ROWS = 3000;
 // 정렬 — 지표 외에 기간(집행 시작일, 기간 단계는 날짜) · 이름
 const DRILL_SORTS = [['p_asc', '기간(오름차순)'], ['p_desc', '기간(내림차순)'], ['n_asc', '이름(오름차순)'], ['n_desc', '이름(내림차순)']];
@@ -1505,10 +1507,45 @@ function addPeriodDims(ds) {
 }
 // AF코드 단계는 최근 92일 AF 데이터(백업의 af)로 계산한다
 function afData() { return P && P.af ? (cache.RA || (cache.RA = addPeriodDims(C.prepare(P.af)))) : null; }
+// 최적화 · 타겟팅 단계 — 미디어믹스 전체 기간을 받아(IndexedDB 'mixAll') 로우에 붙인다. 못 받으면 캠페인 조정이 받아 둔 것(적용일 앞뒤)
+//  ADID/관심사 구분은 AF코드이름에 있어 AF 데이터가 있는 최근 92일은 그 행으로, 그 앞은 원래 행으로 계산한다
+let MIXA = null, mixBusy = false, mixErr = '', mixTried = '';
+const mixNow = () => (MIXA && (!window.DA_SHEET || MIXA.link === adMixLink()) ? MIXA : AD.mix);
+function mixData(useAf) {
+  const k = useAf ? 'MXA' : 'MX', m = mixNow(), c = cache[k];
+  if (c && c.m === m) return c.ds;
+  let b = useAf ? afData() : R;
+  if (!useAf && P.af && P.af.dates.length) { const af = new Set(P.af.dates), on = new Set(R.dates); b = addPeriodDims(C.prepare(C.mergeSec(P.row, P.af, P.row.dates.map(d => !af.has(d)), P.af.dates.map(d => on.has(d))))); }
+  const x = AJ.mixDims(b, m), ds = { ...b, dims: { ...b.dims, mopt: x.opt.vals, mtgt: x.tgt.vals }, f: { ...b.f, mopt: x.opt.f, mtgt: x.tgt.f }, mixHit: x.hit };
+  cache[k] = { m, ds }; return ds;
+}
+async function mixFetch() {
+  if (!adHasMix() || mixBusy) return;
+  const link = adMixLink(); mixBusy = true; mixErr = ''; mixTried = link || '-';
+  try { const r = await srv({ type: 'media_mix', link, apply: lastDate(), wide: true }); MIXA = { rows: r.mix.rows, link, ts: Date.now() }; await idbPut(MIXA, 'mixAll'); }
+  catch (e) { mixErr = e.message; }
+  mixBusy = false; if (S.page === 'drill') render(true);
+}
+// 단계에 넣었을 때만 받는다. 6시간 안에 받은 것이 있으면 그대로 쓴다
+function mixAuto() {
+  const link = adMixLink();
+  if (!S.drill.dims.some(d => MIX_DIMS.has(d)) || !adHasMix() || mixBusy || mixTried === (link || '-') || (MIXA && MIXA.link === link && Date.now() - MIXA.ts < 6 * 36e5)) return;
+  mixTried = link || '-'; setTimeout(mixFetch, 0);
+}
+function mixBar(ds, filt, idx) {
+  const m = mixNow(), net = !!window.DA_SHEET, on = new Set(idx), t = C.rowTest(ds, filt); let a = 0, b = 0;
+  for (let i = 0; i < ds.n; i++) if (on.has(ds.f.d[i]) && (!t || t(i))) { a += ds.f.cost[i]; if (ds.mixHit[i]) b += ds.f.cost[i]; }
+  const x = [];
+  if (m && m.rows && m.rows.length) { const l = m.rows.map(r => r.from).sort(), e = m.rows.map(r => r.to).sort(); x.push(`최적화 · 타겟팅은 미디어믹스(${l[0]} ~ ${e[e.length - 1]})에서 매체 · 상품 · 기획전번호 · 그룹 이름으로 이었습니다${a > 0 ? ` · 이 기간 광고비의 ${Math.round(b / a * 100)}%가 이어짐` : ''}`); }
+  if (mixBusy) x.push('미디어믹스를 받는 중…');
+  else if (!m && !net) x.push('최적화 · 타겟팅은 배포된 대시보드나 run_dashboard.bat로 열었을 때 미디어믹스에서 받아옵니다');
+  const ask = net && !adHasMix();
+  return `<p class="hint" style="margin:6px 0 0">${x.map(esc).join(' · ')}${mixErr ? ` <span class="neg">${esc(mixErr)}</span>` : ''}${net && !ask && !mixBusy ? ' <button class="lnk" type="button" id="drMixGet">미디어믹스 다시 받기</button>' : ''}</p>${ask ? '<input type="text" id="drMix" style="width:100%;margin-top:6px" aria-label="미디어믹스 링크" placeholder="미디어믹스 링크를 한 번만 붙여넣으세요. 캠페인 조정 화면과 함께 씁니다">' : ''}`;
+}
 function mapIdx(ds, idx) { if (ds === R) return idx; const out = []; for (const i of idx) { const j = ds.byNum.get(R.dn[i]); if (j != null) out.push(j); } return out; }
 function drillDims() {
   const D = S.drill, RA = afData();
-  const avail = Object.keys(DIM_NAME).filter(k => AF_DIMS.has(k) ? RA && RA.dims[k] && RA.dims[k].length > 1 : PERIOD_DIMS.has(k) || (R.dims[k] && R.dims[k].length > 1));
+  const avail = Object.keys(DIM_NAME).filter(k => AF_DIMS.has(k) ? RA && RA.dims[k] && RA.dims[k].length > 1 : PERIOD_DIMS.has(k) || MIX_DIMS.has(k) || (R.dims[k] && R.dims[k].length > 1));
   D.dims = D.dims.filter((d, i) => avail.includes(d) && D.dims.indexOf(d) === i);
   if (!D.dims.length) D.dims = ['md', 'camp'];
   return avail;
@@ -1541,7 +1578,8 @@ function renderDrillPage(main) {
 function renderDrill(main) {
   const D = S.drill, c = ctx(), { s, at } = c;
   const avail = drillDims();
-  const useAf = D.dims.some(d => AF_DIMS.has(d)), ds = useAf ? afData() : R;
+  const useAf = D.dims.some(d => AF_DIMS.has(d)), useMix = D.dims.some(d => MIX_DIMS.has(d)), ds = useMix ? mixData(useAf) : useAf ? afData() : R;
+  if (useMix) mixAuto();
   const hasPeriod = drillHasPeriod();
   // 기간 단계가 있으면 범위(최근 N개 기간) 전체, 없으면 기준 기간
   const curR = hasPeriod && !c.custom ? c.sh.flatMap(p => C.curIdx(p, s)) : C.curIdx(at, s);
@@ -1566,7 +1604,7 @@ function renderDrill(main) {
   const t = C.tree(ds, filt, D.dims, cmpOk ? [cur, cmpIdx] : [cur], showPromo ? 'pno' : null);
   const keys = D.cols === 'all' ? C.DETAIL : DRILL_CORE, ms = keys.map(k => C.METRIC[k]);
   const dimSel = L => `<select data-dim="${L}" aria-label="${L + 1}단계">${L > 0 || D.dims.length > 1 ? '<option value="">(없음)</option>' : ''}${avail.map(k => `<option value="${k}"${D.dims[L] === k ? ' selected' : ''}>${DIM_NAME[k]}</option>`).join('')}</select>`;
-  const slots = Math.min(6, D.dims.length + 1);
+  const slots = Math.min(DRILL_MAX_DIMS, D.dims.length + 1);
   const span = curR.length ? `${C.iso(R.dn[curR[0]])} ~ ${C.iso(R.dn[curR[curR.length - 1]])}` : at.range;
   const title = hasPeriod && !c.custom ? `${c.sh[0].label} ~ ${at.label}` : `${at.label}${at.partial ? ' (진행 중)' : ''}`;
   const notes = [];
@@ -1586,8 +1624,8 @@ function renderDrill(main) {
       <div class="seg" role="group" aria-label="지표 묶음"><button data-dcols="core" aria-pressed="${D.cols !== 'all'}">핵심 지표</button><button data-dcols="all" aria-pressed="${D.cols === 'all'}">전체 지표</button></div>
       <button class="lnk" id="drExp" type="button">${D.exp === 'all' && !D.tg.length ? '모두 접기' : '모두 펼치기'}</button>
       <button class="btn" data-csv-for="drTbl" data-name="DA_드릴다운_${esc(at.key)}">CSV</button>
-    </div>${notes.length ? `<p class="hint" style="margin:6px 0 0">${notes.map(esc).join(' · ')}</p>` : ''}</div></section>
-    <section><div class="card tbl-wrap"><table class="grid dr" id="drTbl" data-ht="dr"></table></div><p class="hint" style="margin:6px 2px 0">${cmpOk ? `칸 아래 = ${cmpL} · 캠페인 · 하위캠페인 · 기획전번호 · AF코드 단계는 매년 바뀌어 증감을 달지 않습니다 · ` : ''}▸ ▾ 로 접고 펴기 · 숫자 칸 드래그 = 합계</p></section>
+    </div>${notes.length ? `<p class="hint" style="margin:6px 0 0">${notes.map(esc).join(' · ')}</p>` : ''}${useMix ? mixBar(ds, filt, cur) : ''}</div></section>
+    <section><div class="card tbl-wrap"><table class="grid dr" id="drTbl" data-ht="dr"></table></div><p class="hint" style="margin:6px 2px 0">${cmpOk ? `칸 아래 = ${cmpL} · 캠페인 · 하위캠페인 · 기획전번호 · AF코드 · 최적화 · 타겟팅 단계는 매년 바뀌어 증감을 달지 않습니다 · ` : ''}▸ ▾ 로 접고 펴기 · 숫자 칸 드래그 = 합계</p></section>
     <section id="drSelSec"></section>`);
   const v = (m, sm, yr) => vy(m, sm, yr);
   const cellRow = (n, dim) => ms.map(m => {
@@ -2334,7 +2372,7 @@ document.addEventListener('change', async e => {
   }
 });
 document.addEventListener('paste', e => {      // 붙여넣는 즉시 읽는다
-  const t = e.target; if (t.id === 'adLink' || t.id === 'adMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
+  const t = e.target; if (t.id === 'adLink' || t.id === 'adMix' || t.id === 'drMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
   if (t.id !== 'adSheet' && t.id !== 'adAns' && t.id !== 'adNow') return;
   const txt = e.clipboardData && e.clipboardData.getData('text/plain'); if (!txt) return;
   e.preventDefault(); t.id === 'adSheet' ? adSheetIn(txt) : t.id === 'adNow' ? adNowIn(txt) : adAnsIn(txt);
@@ -2439,7 +2477,8 @@ async function adMixFetch() {
   catch (e) { adMixErr = e.message; }
   adMixBusy = false; if (S.page === 'adjust') render(true);
 }
-window.DA_SHEET_READY = () => { if (S.page === 'adjust' && R) adAutoFetch(); };
+window.DA_SHEET_READY = () => { if (S.page === 'adjust' && R) adAutoFetch(); else if (S.page === 'drill' && R && !drReady && S.drill.dims.some(d => MIX_DIMS.has(d))) { drReady = true; render(true); } };
+let drReady = false;      // 서버 연결은 화면을 그린 뒤에 알게 된다 — 처음 한 번만 다시 그린다
 // 적용일마다 화면을 처음 열 때 한 번 자동으로 받는다. 이미 Claude 답을 넣었으면 건드리지 않는다
 function adAutoFetch() {
   adSheetAuto(); const k = adApply(), m = AD.mix;
@@ -3096,6 +3135,7 @@ document.addEventListener('click', e => {
     if (ds.dspan === 'cu' && S.drill.span !== 'cu') { const sp = drillSpan(); S.drill.r0 = sp.r0; S.drill.r1 = sp.r1; }   // 지금 보던 기간에서 시작
     S.drill.span = ds.dspan; S.drill.sel = ''; render(true); return;
   }
+  if (t.id === 'drMixGet') { mixFetch(); render(true); return; }
   if (t.id === 'filtReset') { S.filt = {}; S.names = {}; chipQ = {}; render(true); return; }
   if (t.id === 'btnFilt') { S.filtOpen = !S.filtOpen; syncBar(); save(); return; }
   if (t.id === 'btnOpen') { $id('fileOpen').click(); return; }
@@ -3124,6 +3164,12 @@ document.addEventListener('change', e => {
     }
   }
   else if (t.dataset.dim != null) { const L = +t.dataset.dim, d = S.drill.dims.slice(); if (t.value) d[L] = t.value; else d.splice(L, 1); /* (없음) = 그 단계만 빼고 뒤 단계는 한 칸씩 당긴다 */ S.drill.dims = d.filter((x, i) => x && d.indexOf(x) === i); S.drill.tg = []; S.drill.sel = ''; render(true); }
+  else if (t.id === 'drMix') {
+    const v = t.value.trim(); if (!v) return;
+    if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 미디어믹스 주소창의 주소를 붙여넣어 주세요'); return; }
+    if (v === adMixLink()) return;
+    AD.mode = { ...(AD.mode || {}), mixLink: v, ts: Date.now() }; adSave(); render(true);
+  }
   else if (t.id === 'drSort') { S.drill.sort = t.value; render(true); }
   else if (t.id === 'drImp') { S.drill.impOnly = t.checked; render(true); }
   else if (t.id === 'drCmp') { S.drill.cmp = t.checked; render(true); }
@@ -3181,7 +3227,7 @@ async function preload() {
   syncBar();
   AD = DaAdjust.mergeStore(await idbGet('adjust'), null);
   SD = await idbGet('sales') || null; SH = await idbGet('salesHist') || null; if (SD && !(SH && SH.cat)) SH = DaSales.roll(SH, SD);
-  BD = await idbGet('bench') || null;
+  BD = await idbGet('bench') || null; MIXA = await idbGet('mixAll') || null;
   if (await preload()) return;
   const p = await idbGet();
   if (P) return;
