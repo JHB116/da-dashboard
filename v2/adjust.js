@@ -878,8 +878,26 @@
       return hit == null ? null : Object.fromEntries(['ch', 'md', 'pr', 'src', 'camp', 'sub', 'pno'].map(q => [q, at(q, hit)]));
     };
   }
+  // 태블로 화면 주소 → 그 시트의 CSV 주소. 화면 주소가 아니면 ''
+  function tableauCsv(link) {
+    const m = String(link || '').trim().match(/^(https?:\/\/[^/\s?#]+)\/(?:#\/)?(?:(?:site|t)\/([^/\s?#]+)\/)?views\/([^/\s?#]+)\/([^/\s?#]+)/i);
+    return m ? `${m[1]}${m[2] ? `/t/${m[2]}` : ''}/views/${m[3]}/${m[4].replace(/\.csv$/i, '')}.csv?:refresh=yes` : '';
+  }
+  // 태블로 주소(.csv)로 받은 파일은 지표가 '측정값 이름' · '측정값' 두 열로 길게 온다 → 지표를 열로 편다
+  function widen(cells) {
+    const name = /^(측정값이름|MeasureNames)$/i, val = /^(측정값|MeasureValues)$/i;
+    const h = cells.slice(0, 20).findIndex(r => r.some(x => name.test(sq(x))) && r.some(x => val.test(sq(x)))); if (h < 0) return cells;
+    const n = cells[h].findIndex(x => name.test(sq(x))), v = cells[h].findIndex(x => val.test(sq(x))), dim = cells[h].map((_, i) => i).filter(i => i !== n && i !== v), mets = [], by = new Map(); let last = [];
+    for (const r of cells.slice(h + 1)) {
+      const m = String(r[n] || '').trim(); if (!m) continue;
+      let up = true; const d = dim.map((i, j) => { if (r[i]) up = false; return r[i] || (up ? last[j] || '' : ''); }), k = d.join('\u0001'); last = d;
+      if (!mets.includes(m)) mets.push(m);
+      if (!by.has(k)) by.set(k, { d, m: {} }); by.get(k).m[m] = r[v] || '';
+    }
+    return [[...dim.map(i => cells[h][i]), ...mets], ...[...by.values()].map(o => [...o.d, ...mets.map(m => o.m[m] || '')])];
+  }
   function readToday(td, X, scope, toTotal) {
-    const text = String(td.text).replace(/^\ufeff/, ''), cells = text.includes('\t') ? tsv(text) : csv(text);
+    const text = String(td.text).replace(/^\ufeff/, ''), cells = widen(text.includes('\t') ? tsv(text) : csv(text));
     const cols = row => { const d = {}, m = {}; row.forEach((c, i) => { const h = hname(c); if (!h) return; const a = T_DIM.find(([k, re]) => d[k] == null && re.test(h)); if (a) { d[a[0]] = i; return; } const b = T_MET.find(([k, re]) => m[k] == null && re.test(h)); if (b) m[b[0]] = i; });
       if (m.tpay == null) { const i = row.findIndex(c => /^주문고객수?$/.test(hname(c))); if (i >= 0) m.tpay = i; }      // 당일 파일은 총결제고객수를 주문고객수로 적는다
       return { d, m }; };
@@ -1419,7 +1437,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);

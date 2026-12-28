@@ -174,6 +174,19 @@ test('당일 실적: AF코드만 있어도 로우의 같은 코드로 매체 · 
   const T = build({ ...MONTH, X: A.indexRaw(C.prepare(s)), today: { date: '2026-12-22', hour: 10, text: 'AF코드,합계(지표_광고비),지표_순결제거래액\nAF0,"10,000","55,000"\nAF99,1,2\n' } });
   assert.equal(row(T, 'K01').now.trev, 55000); assert.equal(row(T, 'K01').now.cost, 10000); assert.equal(T.now.none.n, 1);
 });
+test('당일 실적: 측정값 이름 · 측정값 두 열로 긴 태블로 CSV 도 읽는다', () => {
+  const s = F.raw(), codes = F.RAW.map((_, i) => 'AF' + i); s.dims.af = codes; s.f.af = s.f.d.map((_, i) => i % codes.length);
+  const one = (af, n, rev, fp) => [`${af},이름,주문고객수,${n}`, `${af},이름,거래액,"${rev}"`, `${af},이름,신규거래액,`, `${af},이름,첫구매고객수,${fp}`];
+  const T = build({ ...MONTH, X: A.indexRaw(C.prepare(s)), today: { date: '2026-12-22', hour: 10, text: '\ufeff' + ['AF코드,AF코드명,측정값 이름,측정값', ...one('AF0', 2, '268,363.636363636', 1), ...one('AF99', 1, '64,000', 0)].join('\r\n') + '\r\n' } });
+  assert.equal(T.nowErr, ''); assert.equal(T.now.n, 2); assert.equal(T.now.miss, ''); const k = row(T, 'K01').now;
+  assert.ok(Math.abs(k.trev - 268363.636363636) < 1e-6); assert.equal(k.tpay, 2); assert.equal(k.fp, 1);
+});
+test('태블로 화면 주소를 CSV 주소로 바꾼다', () => {
+  const want = 'http://tableau.example.com/views/DA__1/Sheet1.csv?:refresh=yes';
+  for (const u of ['http://tableau.example.com/#/views/DA__1/Sheet1?:iid=1', want]) assert.equal(A.tableauCsv(u), want);
+  assert.equal(A.tableauCsv('https://t.example.com/#/site/mkt/views/A/B'), 'https://t.example.com/t/mkt/views/A/B.csv?:refresh=yes');
+  assert.equal(A.tableauCsv('https://docs.google.com/spreadsheets/d/x'), '');
+});
 test('당일 실적: 날짜 열이 있으면 오늘 행만, 읽을 수 없으면 이유를 알려 준다', () => {
   const add = d => NOW.map((r, i) => [i ? d(i) : '일자', ...r]);
   assert.equal(build({ ...MONTH, today: today(add(i => (i === 2 ? '2026-12-22' : '2026. 12. 21'))) }).now.n, 1);

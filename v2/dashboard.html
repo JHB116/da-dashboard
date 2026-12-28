@@ -2128,12 +2128,15 @@ function adInputs(T, d) {
   if (!net && !AD.mix) c += '<p class="hint">배포된 대시보드나 run_dashboard.bat로 열면 받아올 수 있습니다.</p>';
   c += '</div>';
   const day = adNowDay(), n = (AD.days[day] || {}).now, N = T && T.now;
+  const tabBtn = `<button class="btn" data-ad="tabget"${adTabBusy ? ' disabled' : ''}>${adTabBusy ? '받는 중…' : n ? '태블로에서 다시 받기' : '태블로에서 받기'}</button>`;
   let b = `<div><span class="ad-l">당일 실적 (태블로) · ${AJ.md(C.dnum(day))}</span>`;
   const t = new Date(), real = C.iso(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5);
   if (real > day) b += `<p class="neg" style="margin:2px 0">로우가 ${AJ.md(C.dnum(lastDate()))}까지라 ${AJ.md(C.dnum(day))} 실적으로 읽습니다. 오늘 실적을 넣으려면 최신 백업을 먼저 넣어 주세요.</p>`;
+  if (adTabErr) b += `<p class="neg" style="margin:2px 0">${esc(adTabErr)}</p>`;
+  if (!adTabOn()) b += `<input type="text" id="adTab" style="width:100%" aria-label="태블로 링크" placeholder="태블로 당일실적 화면의 주소를 한 번만 붙여넣으세요"><p class="hint">다음부터는 '태블로에서 받기' 버튼이 생깁니다. 링크는 이 브라우저와 백업 파일에만 저장됩니다.</p>`;
   if (n) b += `${N ? `<p style="margin:0 0 4px">${N.n}행 읽음 · 시트 ${N.linked}행과 연결${N.named.length ? ` · <span title="${esc(N.named.slice(0, 30).join('\n'))}">로우에 없는 새 AF코드 ${N.named.length}개는 이름으로 이음</span>` : ''} · 총결제거래액 ${adWon(AJ.MEDIA.reduce((x, m) => x + N.sofar[m].trev, 0))}원${N.hasCost ? ` · 광고비 ${adWon(AJ.MEDIA.reduce((x, m) => x + N.sofar[m].cost, 0))}원` : ''}</p><p class="hint">읽은 열: ${esc(N.heads.join(', '))}${N.hasCost ? '' : '. 광고비 열이 없어 세팅 금액 × 시간대 소진 비중만큼 쓴 것으로 봅니다. 아래에 매체 관리자 화면의 오늘 광고비 합계(e영업 포함)를 적으면 그 값으로 계산합니다'}${N.est ? '. 총결제거래액 열이 없어 순결제거래액을 최근 28일 비율로 총결제로 환산했습니다. 태블로에 총결제거래액 열을 넣으면 정확해집니다' : ''}</p>${N.miss ? `<p class="neg" style="margin:2px 0">${esc(N.miss)}</p>` : ''}` : T ? `<p class="neg" style="margin:2px 0">${esc(T.nowErr)}</p>` : '<p class="hint">예산시트를 받으면 함께 계산합니다.</p>'}
-    <div class="bar2"><span class="field"><input type="text" class="won" style="width:48px" id="adHour" value="${n.hour}" aria-label="몇 시까지의 실적"> 시까지의 실적</span>${N && !N.hasCost ? AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `<label class="field">${m} 광고비 <input type="text" inputmode="numeric" class="won" style="width:92px" data-ad-sp="${m}" value="${(n.spend || {})[m] ? AJ.won(n.spend[m]) : ''}"></label>`).join('') : ''}<button class="lnk" data-ad="nowdel">지우고 다시 넣기</button></div>`;
-  else b += `<textarea id="adNow" rows="3" aria-label="당일 실적 붙여넣기" placeholder="태블로에서 오늘 실적 표를 제목 줄까지 복사해 붙여넣으세요. 없어도 최근 7일 실적으로 예상합니다"></textarea><div class="bar2"><button class="btn" data-ad="nowfile">CSV 파일 고르기</button><input type="file" id="adNowF" accept=".csv,.tsv,.txt" hidden><span class="hint">AF코드 · 주문고객수 · 거래액 · 첫구매고객수 열을 읽습니다</span></div>`;
+    <div class="bar2"><span class="field"><input type="text" class="won" style="width:48px" id="adHour" value="${n.hour}" aria-label="몇 시까지의 실적"> 시까지의 실적</span>${N && !N.hasCost ? AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `<label class="field">${m} 광고비 <input type="text" inputmode="numeric" class="won" style="width:92px" data-ad-sp="${m}" value="${(n.spend || {})[m] ? AJ.won(n.spend[m]) : ''}"></label>`).join('') : ''}${adTabOn() ? tabBtn : ''}<button class="lnk" data-ad="nowdel">지우고 다시 넣기</button></div>`;
+  else b += `<textarea id="adNow" rows="3" aria-label="당일 실적 붙여넣기" placeholder="태블로에서 오늘 실적 표를 제목 줄까지 복사해 붙여넣으세요. 없어도 최근 7일 실적으로 예상합니다"></textarea><div class="bar2">${adTabOn() ? tabBtn : ''}<button class="btn" data-ad="nowfile">CSV 파일 고르기</button>${adTabLink() && !adTabTok() ? '<button class="lnk" data-ad="tablink">태블로 링크 바꾸기</button>' : ''}<input type="file" id="adNowF" accept=".csv,.tsv,.txt" hidden><span class="hint">AF코드 · 주문고객수 · 거래액 · 첫구매고객수 열을 읽습니다</span></div>`;
   return `<div class="ad-in" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">${a}${b}</div>${c}</div>`;
 }
 // 오늘 하루에 쓸 금액부터 — 월 목표에서 나온 계산은 접어 둔다
@@ -2322,6 +2325,8 @@ document.addEventListener('click', async e => {
     case 'link': adNet = ''; AD.mode = { ...(AD.mode || {}), link: '', ts: Date.now() }; await adSave(); render(true); return;
     case 'nowdel': await adSet({ now: null }, adNowDay()); render(true); return;
     case 'nowfile': $id('adNowF').click(); return;
+    case 'tabget': adTabFetch(); return;
+    case 'tablink': adTabErr = ''; AD.mode = { ...(AD.mode || {}), tabLink: '', ts: Date.now() }; await adSave(); render(true); return;
     case 'tgfile': $id('adTgF').click(); return;
     case 'tgfile2': $id('adTgF2').click(); return;
     case 'gomix': { const x = $id('adMix'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } else toast('배포된 대시보드나 run_dashboard.bat로 열면 미디어믹스를 받아올 수 있습니다'); return; }
@@ -2356,6 +2361,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'adNowF') { if (t.files[0]) adNowFile(t.files[0]); t.value = ''; }
   else if (t.id === 'adTgF' || t.id === 'adTgF2') { if (t.files[0]) openFiles([t.files[0]]); }
   else if (t.id === 'adSpan') { S.adSp = t.value; render(true); }
+  else if (t.id === 'adTab') { const v = t.value.trim(); if (!v) return; if (!AJ.tableauCsv(v)) { toast('태블로 화면 주소가 아닙니다. 당일실적 화면을 연 상태에서 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), tabLink: v, ts: Date.now() }; await adSave(); render(true); }
   else if (t.id === 'adMix') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 미디어믹스 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), mixLink: v, ts: Date.now() }; await adSave(); adMixFetch(); }
   else if (ds.adSp) { const n = (AD.days[adNowDay()] || {}).now, v = Math.round(+t.value.replace(/[,원\s]/g, '')) || 0; if (n) { await adSet({ now: { ...n, spend: { ...(n.spend || {}), [ds.adSp]: v } } }, adNowDay()); adLater(); } }
   else if (t.id === 'adHour') { const n = (AD.days[adNowDay()] || {}).now, v = Math.min(24, Math.max(1, Math.round(+t.value) || 24)); if (n) { await adSet({ now: { ...n, hour: v } }, adNowDay()); adLater(); } }
@@ -2373,7 +2379,7 @@ document.addEventListener('change', async e => {
   }
 });
 document.addEventListener('paste', e => {      // 붙여넣는 즉시 읽는다
-  const t = e.target; if (t.id === 'adLink' || t.id === 'adMix' || t.id === 'drMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
+  const t = e.target; if (t.id === 'adLink' || t.id === 'adTab' || t.id === 'adMix' || t.id === 'drMix' || t.id === 'adAgency') { setTimeout(() => t.dispatchEvent(new Event('change', { bubbles: true })), 0); return; }
   if (t.id !== 'adSheet' && t.id !== 'adAns' && t.id !== 'adNow') return;
   const txt = e.clipboardData && e.clipboardData.getData('text/plain'); if (!txt) return;
   e.preventDefault(); t.id === 'adSheet' ? adSheetIn(txt) : t.id === 'adNow' ? adNowIn(txt) : adAnsIn(txt);
@@ -2487,7 +2493,19 @@ function adAutoFetch() {
   adMixAuto = k; setTimeout(adMixFetch, 0);
 }
 function adSheetAuto() { const k = adApply(); if (adAuto === k || adBusy || !adHasLink() || adDay().answer) return; adAuto = k; setTimeout(adFetch, 0); }
-// 태블로 당일 실적
+// 태블로 당일 실적 — 토큰이 있으면 서버가 바로 받는다. 없으면 로그인된 브라우저가 CSV 를 내려받고, PC 에서 연 대시보드면 서버(today_file.py)가 다운로드 폴더에서 읽어 온다
+let adTabBusy = false, adTabErr = '';
+const adTabLink = () => (AD.mode && AD.mode.tabLink) || '';
+const adTabTok = () => !!(window.DA_SHEET && window.DA_SHEET.tableau), adTabOn = () => adTabTok() || !!adTabLink();      // 토큰이 있으면 링크 없이 서버가 바로 받는다
+async function adTabFetch() {
+  if (adTabBusy) return;
+  adTabErr = ''; const tok = adTabTok(), local = tok || !!(window.DA_SHEET && window.DA_SHEET.local);
+  if (!tok && !window.open(AJ.tableauCsv(adTabLink()), '_blank')) { adTabErr = '브라우저가 새 창을 막았습니다. 주소창 오른쪽의 팝업 차단을 풀고 다시 눌러 주세요'; render(true); return; }
+  if (!local) { toast('CSV가 받아지면 그 파일을 이 화면에 끌어다 놓아 주세요'); return; }
+  adTabBusy = true; render(true); let text = '';
+  try { text = (await srv({ type: 'tableau_today' })).text; } catch (e) { adTabErr = e.message; }
+  adTabBusy = false; if (text) await adNowIn(text); else render(true);
+}
 async function adNowIn(text) {
   if (!text.trim()) return;
   const d = new Date(), today = C.iso(C.dnum(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)), hour = adNowDay() === today ? Math.max(1, d.getHours()) : 24;
