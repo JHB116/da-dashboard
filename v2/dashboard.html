@@ -603,7 +603,7 @@ async function mergeAndStore(add) {
   const stored = await idbPut(merged);
   use(merged);
   const m = merged.merged, r = merged.source;
-  if (!add.row && add.targets) { const yk = Object.keys(add.targets.yearly || {}); toast(yk.length && !tgtSpan(add.targets) ? `연간 목표를 저장했습니다 · ${yk.join(' · ')}년` : `목표를 저장했습니다 · ${add.targets.file || '목표 파일'}${tgtSpan(merged.targets)}`); return; }
+  if (!add.row && add.targets) { const yk = Object.keys(add.targets.yearly || {}); toast(yk.length && !tgtSpan(add.targets) ? `연간 목표를 저장했습니다 · ${yk.join(' · ')}년` : `목표를 저장했습니다 · ${add.targets.file || '목표 파일'}${tgtSpan(merged.targets)}${add.targets.weekly_media ? ' · 주차 목표 포함' : ' · 주차별 포탈 · SNS 목표는 없습니다. 목표 엑셀(.xlsx) 원본을 넣어 주세요'}`); return; }
   toast(m ? `저장된 데이터에 합쳤습니다 · 새 날짜 ${m.added}일 · 교체 ${m.replaced}일 · 유지 ${m.kept}일${m.ignored ? ` · 24년 고정 구간이라 건너뜀 ${m.ignored}일` : ''} → ${r.from} ~ ${r.to}` : `저장했습니다 · ${r.from} ~ ${r.to}`);
   if (!stored) toast('브라우저 저장소를 쓸 수 없어 새로고침하면 사라집니다 — 백업 내려받기로 받아 두세요');
 }
@@ -2140,7 +2140,11 @@ function adInputs(T, d) {
 // 목표 파일의 그 주 목표를 날짜 수로 나눈 금액
 function adEven(T) {
   const w = AJ.weekTarget(P.targets, C.iso(T.apply)), name = T === adT ? '이번 주' : '그 주';
-  if (!w) return (P.targets || {}).weekly_media ? `<p class="hint" style="margin:2px 0 0">저장된 목표 파일(${esc(P.targets.file || '이름 없음')})에 ${AJ.md(T.apply)}이 든 주차의 포탈 · SNS 목표가 없습니다.</p>` : `<p class="hint" style="margin:2px 0 0">${name} 목표가 저장돼 있지 않습니다. ${(P.targets || {}).weekly_why ? `<b>${esc(P.targets.file || '목표 파일')}</b>: ${esc(P.targets.weekly_why)}</p>` : `목표 엑셀을 이 화면에 한 번 다시 끌어다 놓으면 ${name} 하루 평균 목표가 나옵니다. .json.gz가 아니라 엑셀(.xlsx) 파일이어야 합니다.</p>`}`;
+  if (!w) {
+    const t = P.targets || {}, at = t.at ? new Date(t.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+    const why = t.weekly_media ? `저장된 목표에 ${AJ.md(T.apply)}이 든 주차의 포탈 · SNS 목표가 없습니다.` : t.weekly_why ? esc(t.weekly_why) : `${name} 목표가 없습니다. <b>목표 엑셀(.xlsx) 원본</b>을 넣으면 나옵니다. 예전에 만든 백업 파일(.json.gz)에는 들어 있지 않습니다.`;
+    return `<p style="margin:4px 0"><span class="neg">${why}</span>${T === adT ? ` <button class="btn" data-ad="tgfile2">목표 엑셀 고르기</button><input type="file" id="adTgF2" accept=".xlsx,.xlsm" hidden> <span class="hint">지금 저장된 목표: ${esc(t.file || '파일 이름 없음')}${at ? ` · ${at} 만듦` : ''}</span>` : ''}</p>`;
+  }
   return `<p style="margin:2px 0 0">${name} 목표는 하루 평균 <b>${adWon(w.day)}원</b>입니다 <span class="hint">(${AJ.md(w.from)}~${AJ.md(w.to)} 목표 ${adWon(w.spend)}원 ÷ ${w.days}일 · ${Object.entries(w.by).map(([k, v]) => `${esc(k)} ${adWon(v / w.days)}`).join(' · ')})</span></p>`;
 }
 function adSummary(T) {
@@ -2322,6 +2326,7 @@ document.addEventListener('click', async e => {
     case 'nowdel': await adSet({ now: null }, adNowDay()); render(true); return;
     case 'nowfile': $id('adNowF').click(); return;
     case 'tgfile': $id('adTgF').click(); return;
+    case 'tgfile2': $id('adTgF2').click(); return;
     case 'gomix': { const x = $id('adMix'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } else toast('배포된 대시보드나 run_dashboard.bat로 열면 미디어믹스를 받아올 수 있습니다'); return; }
     case 'mixget': adMixFetch(); return;
     case 'mixlink': adMixErr = ''; AD.mode = { ...(AD.mode || {}), mixLink: '', ts: Date.now() }; await adSave(); render(true); return;
@@ -2357,7 +2362,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'adLink') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 예산시트 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), link: v, ts: Date.now() }; await adSave(); adFetch(); }
   else if (t.id === 'adNow') adNowIn(t.value);
   else if (t.id === 'adNowF') { if (t.files[0]) adNowFile(t.files[0]); t.value = ''; }
-  else if (t.id === 'adTgF') { if (t.files[0]) openFiles([t.files[0]]); }
+  else if (t.id === 'adTgF' || t.id === 'adTgF2') { if (t.files[0]) openFiles([t.files[0]]); }
   else if (t.id === 'adSpan') { S.adSp = t.value; render(true); }
   else if (t.id === 'adMix') { const v = t.value.trim(); if (!v) return; if (!/docs\.google\.com\/spreadsheets\//.test(v)) { toast('구글 시트 링크가 아닙니다. 미디어믹스 주소창의 주소를 붙여넣어 주세요'); return; } AD.mode = { ...(AD.mode || {}), mixLink: v, ts: Date.now() }; await adSave(); adMixFetch(); }
   else if (ds.adSp) { const n = (AD.days[adNowDay()] || {}).now, v = Math.round(+t.value.replace(/[,원\s]/g, '')) || 0; if (n) { await adSet({ now: { ...n, spend: { ...(n.spend || {}), [ds.adSp]: v } } }, adNowDay()); adLater(); } }
