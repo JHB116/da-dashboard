@@ -615,10 +615,10 @@ test('한도는 기간 합계로 보고, 넘어도 복사를 막지 않는다', 
   assert.equal(Math.round(q.first), Math.round(300000 * 0.4589 + q.days[0].v * 0.5411));
   const b = A.check(T, a, { '6행': { s: 'ok', v: 900000 } }); assert.equal(b.pools.카카오.over, true); assert.match(b.errors[0], /기간 합계/); assert.ok(b.soft.has(0));
 });
-test('원칙 경고: 증액 누락 · OFF 누락 · 증액 폭 · 행 누락', () => {
+test('원칙 경고: 증액 누락 · OFF 누락 · 행 누락', () => {
   const T = wk({}); row(T, '5행').judge = 1200; row(T, '6행').judge = 150; row(T, '11행').judge = 120; row(T, '11행').lday = true;
   const w = A.check(T, ans(T, { rows: [{ id: '5행', budget: 100000 }, { id: '6행', budget: 50000 }, { id: '12행', budget: 120000 }] }), {}).warns.join('\n');
-  assert.match(w, /증액 누락.*5행\(1200%\)/); assert.match(w, /OFF 누락.*6행\(150%\)/); assert.doesNotMatch(w, /OFF 누락.*11행/); assert.match(w, /증액 폭.*12행/); assert.match(w, /행 누락.*3행/);
+  assert.match(w, /증액 누락.*5행\(1200%\)/); assert.match(w, /OFF 누락.*6행\(150%\)/); assert.doesNotMatch(w, /OFF 누락.*11행/); assert.doesNotMatch(w, /증액 폭/); assert.match(w, /행 누락.*3행/);
   assert.doesNotMatch(A.check(T, null, {}).warns.join(), /누락/);
 });
 test('나눠 붙여넣은 시트를 다시 읽으면 하루 평균으로 보고, 바뀐 설정이나 날짜별 금액으로 오해하지 않는다', () => {
@@ -637,7 +637,7 @@ test('톡채널검색 첫구매는 매체 · 채널이 SNS로 적혀 있어도 �
   const x = A.indexRaw(C.prepare(r0)); assert.equal(x.chs.length, 1); assert.ok(![...x.sns.values()].flat().includes(n)); assert.ok(![...x.other.values()].flat().includes(n));
 });
 test('양식: 하루 평균 · 기간 합계 문구와 새 원칙', () => {
-  const p = A.prompt(wk({})); for (const q of [/\*\*하루 평균 금액\*\*이다\. 요일별 배분은 프로그램이 계산한다/, /budget 합계는 하루 평균/, /현재 설정의 2배까지로/, /판정ROAS 200% 미만이면 매출이 있어도 OFF/, /요일 효율 때문에 나누지는 않는다/, /ideas의 src에는 원래 비용출처/, /## 날짜별 금액이나 종료일이 정해진 행/]) assert.match(p, q);
+  const p = A.prompt(wk({})); for (const q of [/\*\*하루 평균 금액\*\*이다\. 요일별 배분은 프로그램이 계산한다/, /budget 합계는 하루 평균/, /증액 폭에 상한은 없다/, /합계를 한도에 맞추는 것이 먼저다/, /판정ROAS 200% 미만이면 매출이 있어도 OFF/, /요일 효율 때문에 나누지는 않는다/, /ideas의 src에는 원래 비용출처/, /## 날짜별 금액이나 종료일이 정해진 행/]) assert.match(p, q);
   for (const q of [/매일 쓸 하루 금액/, /매출이 있는 행은 우선 감액/, /날짜마다 금액이 다를 때만/, /브랜드비용은 설정을 유지/]) assert.doesNotMatch(p, q);
 });
 
@@ -704,4 +704,11 @@ test('행 번호는 예산시트의 줄 번호: 제목 줄부터 붙여넣어도
   const T = build(); for (const id of ['K03', 'k3', '5행', '5', 5, '5행 가을여성', '5 행']) assert.equal(ans(T, { rows: [{ id, budget: 120000 }] }).rows.get('5행').budget, 120000);
   assert.deepEqual(A.matchAgency(T, '5행 소재 교체')[0].ids, ['5행']); assert.deepEqual(A.matchAgency(T, '5행사 일정 공유')[0].ids, []);
   assert.doesNotMatch(A.prompt(T), /[KNI]0\d/);
+});
+test('실제 목표예산: 예산 우선일 때 넣은 금액이 월 목표로 계산한 금액을 대신한다', () => {
+  const T0 = build(MONTH), T = build({ ...MONTH, own: 500000 }), p = T.limits[0], E = build({ ...MONTH, own: 500000, mode: 'eff' });
+  assert.deepEqual([p.own, p.avail, p.calc], [true, 500000, T0.limits[0].avail]); assert.equal(E.limits[0].avail, T0.limits[0].avail); assert.equal(T0.limits[0].own, false);
+  assert.match(A.prompt(T), /담당자가 500,000원으로 정했다/); assert.match(A.prompt(T), /하루 평균 500,000원 이내, 되도록 이 금액에 맞춤/); assert.doesNotMatch(A.prompt(T0), /담당자가 .*정했다/);
+  assert.doesNotMatch(A.prompt(T) + A.prompt(E), /2배/); assert.doesNotMatch(A.prompt(E), /합계를 한도에 맞추는 것이 먼저다/);
+  const v = A.rebalance(T, null, {}, '전체'), st = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, { s: 'ok', v: x }])); assert.ok(Math.abs(A.check(T, null, st).pools.전체.done - 500000) <= 1000);
 });

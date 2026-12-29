@@ -23,9 +23,8 @@
   const RULES = `- 실적은 금주 누적(이번 주 월요일~전일)으로 본다. 최근 7일과 직전 7일은 추세 참고용이다.
 - 판정ROAS = (금주 총결제거래액 + 당일 총결제거래액) ÷ (금주 광고비 + 현재 설정 × 시간대 소진 비중).
 - 목표는 전체 합산 총결제 ROAS ${DEF.goal}%다. 행별 증액 기준선이 아니다.
-- 판정ROAS가 ${DEF.goal}% 이상인 행도 일괄 2배로 늘리지 않는다.
+- 증액 폭에 상한은 없다. 모든 행을 같은 배수로 늘리지 말고, 판정ROAS와 구매 고객 수에 따라 다르게 정한다.
 - 판정ROAS ${DEF.goal}% 이상인 행은 유지하지 말고 증액하는 것이 기본이다. 구매 고객이 1~2명이어도 증액하고, 대신 증액 폭을 줄인다. 큰 주문은 취소 여부 확인을 reason에 적는다.
-- 증액은 현재 설정의 2배까지로 한다.
 - 효율이 좋은 행은 예산이 부족해도 OFF하지 않는다.
 - 거래액확대 행은 판정ROAS ${DEF.low}% 미만이면 매출이 있어도 OFF한다. ${DEF.low}% 이상이면서 효율이 낮은 행은 감액한다.
 - 집행 2일이 지나고 오늘까지 매출이 0이면 OFF한다. 신규고객확대는 가입이 0이면 OFF한다.
@@ -641,6 +640,8 @@
     for (const m of MEDIA) if (pools[m].budget != null) limits.push({ key: m, media: [m], avail: pools[m].avail, cur: pools[m].cur });
     const pot = MEDIA.filter(m => pools[m].budget == null && monthOf(m)), day = onM.length ? Math.max(0, sum(onM, M => M.rest) / onM[0].remain - sum(onM, M => M.chsDay || 0)) : 0;
     if (pot.length) limits.push({ key: '전체', media: pot, avail: Math.floor(Math.max(0, day - sum(limits.filter(x => monthOf(x.key)), x => x.avail))), cur: curOf(pot), groups: onM.map(M => M.key) });
+    // 예산 우선이면 담당자가 정한 하루 목표예산(opt.own)이 월 목표로 계산한 금액(calc)을 대신한다
+    for (const p of limits) if (p.groups) { p.calc = p.avail; p.own = opt.mode !== 'eff' && opt.own > 0; if (p.own) p.avail = Math.round(opt.own); }
     for (const m of MEDIA) if (!limits.some(x => x.media.includes(m))) limits.push({ key: m, media: [m], avail: null, cur: pools[m].cur });
     const T = { W, limits, limitOf: m => limits.find(x => x.media.includes(m)), mode: opt.mode === 'eff' ? 'eff' : 'budget', months, month: months.포탈, igUsed, tgtN, goal: goalOf(opt, months), toTotal, sheet, X, P, rows, scope, avg, caps: [...caps.values()], pools, mon, end, apply, to, nextM: mEnd < end ? mEnd + 1 : null, span: to - apply + 1, D, F, now, nowErr, remain, y, lastN, gap, chs, logs: opt.logs || [] };
     for (const r of scope) r.judge = judge(T, r);
@@ -1108,7 +1109,9 @@
       for (const x of project(T, r => r.cur)) if (x.cost > 0) L.push(`- ${x.grp} ${x.src} ${x.k === 'roas' ? 'ROAS' : '가입CPA'}: ${x.k === 'roas' ? '' : `목표 ${kv(x, x.goal)}, `}이달 지금까지 ${kv(x, x.now)}, 지금 세팅대로면 월말 ${kv(x, x.proj)}${x.need != null && x.k !== 'roas' ? `, 남은 기간에 필요한 효율 ${kv(x, x.need)}` : ''}`);
       L.push('summary에 제안대로 했을 때 목표에 닿는지와, 닿지 않으면 무엇이 더 필요한지 적어 주세요.');
     } else {
-      L.push('하루에 쓸 수 있는 금액에 합계를 맞추고, 그 안에서 효율이 좋은 곳으로 옮긴다.');
+      const own = T.limits.find(p => p.own);
+      L.push('하루에 쓸 수 있는 금액에 합계를 맞추고, 그 안에서 효율이 좋은 곳으로 옮긴다.', '합계를 한도에 맞추는 것이 먼저다. 효율이 떨어질 것을 걱정해 한도를 남기지 않는다.');
+      if (own) L.push(`하루 목표예산은 담당자가 ${won(own.avail)}원으로 정했다. 아래 월 목표로 계산한 금액(하루 ${won(own.calc)}원)이 아니라 이 금액이 한도다.`);
       for (const M of groupsOn(T).map(g => T.months[g.key])) if (M.target) L.push(`- ${M.m}월 ${M.key} 목표 광고비 ${won(M.target)}원, 지금까지 ${won(M.spent)}원(${pc(M.burn)}, 날짜로는 ${pc(M.pace)} 지남). ${M.gap >= 0 ? `계획보다 ${won(M.gap)}원 덜 써서` : `계획보다 ${won(-M.gap)}원 더 써서`} 남은 ${M.remain}일에 고르게 나눴다.`);
     }
     L.push('');
@@ -1116,7 +1119,7 @@
     L.push('## 반드시 지킬 한도', '- 금액은 모두 하루 예산(원), 1천원 단위.');
     for (const p of T.limits) { const ms = p.media.filter(m => T.scope.some(r => r.media === m)), m = ms.join(' + '); if (ms.length) L.push(p.avail == null ? `- ${m} 거래액확대 + 신규고객확대: 예산 미입력. 지금 합계 ${won(p.cur)}원을 넘지 않게.` : `- ${m} 거래액확대 + 신규고객확대 합계(총액 고정 행 제외): ${p.avail < T.P.min && p.cur > 0 ? '월 목표를 거의 다 써서 남은 금액이 없다. 지금 합계보다 늘리지 말고 줄일 수 있는 곳을 제안.' : `budget 합계는 하루 평균 ${won(p.avail)}원 이내${eff ? '' : ', 되도록 이 금액에 맞춤'}. 한도는 하루가 아니라 적용 기간 합계로 본다.`} 지금 합계 ${won(p.cur)}원. 새로 켜는 제안의 금액도 이 안에 포함.`); }
     L.push(`- 켜 두는 그룹은 최소 ${won(T.P.min)}원. 더 줄여야 하면 OFF. (총액 고정 행은 예외. 새로 켜는 지면은 총액 고정이어도 이 금액 이상)`, '- 총액 고정 행(e영업 등)은 기획전별로 받은 돈이다. 같은 기획전 안에서는 상품 · 그룹 사이로 옮길 수 있지만 총액을 넘거나 다른 기획전 · 다른 비용출처로 옮길 수 없다.', '- e영업 · 브랜드비용은 budget의 비율대로 프로그램이 기획전의 남은 돈을 나눈다. 새 지면(ideas) 금액 × 남은 일수를 먼저 뺀다.');
-    if (T.chs.day > 0 || T.chs.l.length) L.push(`- 톡채널검색 첫구매 지출은 이번 달 쓴 돈${T.month.chs ? `(${won(T.month.chs)}원)` : ''}과 하루 한도에 모두 포함한다. ${T.limitOf('카카오').avail == null ? `하루 약 ${won(T.chs.day)}원을 쓴다.` : `위 하루 금액은 여기에 드는 하루 약 ${won(T.chs.day)}원을 이미 뺀 값이다.`}`);
+    if (T.chs.day > 0 || T.chs.l.length) L.push(`- 톡채널검색 첫구매 지출은 이번 달 쓴 돈${T.month.chs ? `(${won(T.month.chs)}원)` : ''}${T.limitOf('카카오').own ? '에 포함한다' : '과 하루 한도에 모두 포함한다'}. ${T.limitOf('카카오').avail == null ? `하루 약 ${won(T.chs.day)}원을 쓴다.` : T.limitOf('카카오').own ? `위 하루 금액에는 넣지 않는다(하루 약 ${won(T.chs.day)}원을 따로 쓴다).` : `위 하루 금액은 여기에 드는 하루 약 ${won(T.chs.day)}원을 이미 뺀 값이다.`}`);
     if (T.scope.some(r => r.media === IG)) L.push(...(T.limits.some(p => p.groups && p.media.length > 1) ? ['- 포탈과 SNS의 광고비는 합계만 지키면 된다. 카카오 · 네이버 · 인스타그램 사이로 금액을 자유롭게 옮길 수 있고, 매체별 한도는 없다.'] : []), '- 인스타그램 카탈로그는 상품 피드로 도는 광고라 기획전번호가 없다. 포탈과 ROAS 수준이 다르니 인스타그램끼리 비교한다.');
     if (T.caps.length) { L.push('', '남은 돈 = 총예산 - 쓴 돈 + 보상 청구액', '비용출처|기획전|이름|총예산|쓴 돈|보상 청구액|남은 돈|행(남은 일수)'); for (const c of T.caps) L.push([c.src, c.pno, c.name, c.total ? won(c.total) : '시트에 없음(늘리지 말 것)', won(c.spent), won(c.claim), c.total ? won(c.rest) : '-', c.rows.map(r => `${r.id}(${r.state === 'off' ? '꺼짐, 켜면 ' : r.state === 'wait' ? '예정 ' : ''}${r.left}일)`).join(' ')].join('|')); }
     L.push('', '## 숫자 기준', "- 이 양식의 ROAS와 거래액은 모두 총결제 기준이다. 순결제는 이름에 '순결제'가 붙은 열뿐이고 참고용이다. 아래 원칙이나 지난 답에 순결제로 적힌 ROAS 기준이 있어도 총결제로 판단한다.");
@@ -1238,7 +1241,7 @@
     for (const p of T.limits) {
       const m = p.key, name = p.groups ? `${p.groups.join(' + ')} 합계` : m, v = { avail: p.avail, cur: p.cur, plan: sum(p.media, A.pool), done: sum(p.media, B.pool) };
       const tol = T.P.unit / T.span; v.over = p.avail != null && v.done > p.avail + tol; v.keep = v.over && v.done <= p.cur + 0.5; v.planOver = p.avail != null && v.plan > p.avail + tol; res.pools[m] = v;
-      if (v.keep) res.warns.push(`${name}: 월 목표로 계산한 금액보다 하루 ${won(v.done - p.avail)}원 많습니다. 지금 세팅보다 늘린 것은 아니라 복사는 막지 않습니다`);
+      if (v.keep) res.warns.push(`${name}: ${p.own ? '직접 정한 목표예산' : '월 목표로 계산한 금액'}보다 하루 ${won(v.done - p.avail)}원 많습니다. 지금 세팅보다 늘린 것은 아니라 복사는 막지 않습니다`);
       else if (v.over) res.soft.add(res.errors.length), res.errFit[res.errors.length] = m, res.errors.push(T.span > 1 ? `${name}: 기간 합계 ${won(v.done * T.span)}원이 한도 ${won(p.avail * T.span)}원(하루 ${won(p.avail)}원 × ${T.span}일)보다 ${won((v.done - p.avail) * T.span)}원 많습니다` : `${name}: 조정 금액 합계가 쓸 수 있는 금액보다 하루 ${won(v.done - p.avail)}원 많습니다`);
       else if (T.mode !== 'eff' && p.avail != null && v.done < p.avail - T.P.unit) res.warns.push(`${name}: 하루 ${won(p.avail - v.done)}원이 남습니다`);
       if (p.avail == null && T.scope.some(r => r.media === m && !r.fixed)) res.warns.push(`${m}: 예산이 없어 합계를 확인하지 못했습니다`);
@@ -1259,7 +1262,6 @@
       const run = T.scope.filter(r => r.state === 'run' || r.state === 'off'), m = r => res.mean.get(r.id), say = (t, l, f) => { if (l.length) res.warns.push(`${t}: ${l.map(f).join(', ')}`); }, nowOf = r => dayMean(T, r, res.plan.get(r.id)), sale = run.filter(r => r.src === '거래액확대' && r.judge != null && r.hasData);
       say(`증액 누락. 판정ROAS ${T.P.goal}% 이상인데 늘리지 않은 행`, sale.filter(r => r.state === 'run' && r.judge >= T.P.goal && m(r) <= nowOf(r) + 0.5), r => `${r.id}(${pc(r.judge)})`);
       if (C.dow(T.apply) !== 1) say(`OFF 누락. 판정ROAS ${T.P.low}% 미만인데 켜 둔 행`, sale.filter(r => r.judge < T.P.low && m(r) > 0 && !r.lday), r => `${r.id}(${pc(r.judge)})`);
-      say('증액 폭. 하루 평균이 현재 설정의 2배를 넘는 행', run.filter(r => nowOf(r) > 0 && m(r) > nowOf(r) * 2 + 0.5), r => `${r.id}(${won(nowOf(r))} → ${won(m(r))})`);
       if (ans) say('행 누락. Claude 답에 없는 그룹', ans.lost, x => x);
       if (ans) say('날짜별 금액이 정해진 행인데 days 없이 금액만 바뀐 행(적힌 날마다 같은 금액으로 넣음)', run.filter(r => { const a = ans.rows.get(r.id), v = r.plan.filter((x, i) => x > 0 && T.sheet.days[i] >= T.apply); return r.dated && a && !a.days && a.budget > 0 && a.budget !== r.cur && !(st[r.id] || {}).d && v.some(x => x !== v[0]); }), r => r.id);
     }

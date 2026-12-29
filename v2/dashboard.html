@@ -2105,7 +2105,7 @@ function adBuild() {
   adNext = null; if (adT.nextM) { const k = C.iso(adT.nextM), e = C.iso(sheet.days[6]); adNext = AJ.build(AJ.parseSheet(txt, adApply()), X, adOpt(k, e)); }      // 월이 바뀌는 주: 다음 달 날짜의 하루 예산
 }
 let adNext = null;
-const adOpt = (apply, to) => ({ mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay(), codes: AD.codes && AD.codes.map } : null, params: AD.params && AD.params.v, capx: AD.capx, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
+const adOpt = (apply, to) => ({ mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay(), codes: AD.codes && AD.codes.map } : null, own: (AD.days[apply] || {}).own, params: AD.params && AD.params.v, capx: AD.capx, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
 const adSimilar = () => cache.adSim || (cache.adSim = AJ.similarFinder(R));
 const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, agency: adDay().agency, agMap: adDay().agMap, similar: adSimilar() });
 const adPct = v => (v == null || !isFinite(v) ? '–' : Math.round(v) + '%');
@@ -2186,7 +2186,7 @@ function adEven(T) {
 const adHoldSub = (hold, wait) => (hold ? `<span class="sub">${[wait ? `시작 예정 ${adWon(wait)}` : '', hold - wait >= 1 ? `총액 고정 ${adWon(hold - wait)}` : ''].filter(Boolean).join(' · ')}</span>` : '');
 function adMonSum(T, Ms) {
   const s = k => Ms.reduce((a, M) => a + M[k], 0), p = T.limits.find(x => x.groups), chs = Ms.reduce((a, M) => a + (M.chsDay || 0), 0);
-  return `<tr class="sum"><td data-rk="합계"><b>포탈 + SNS 합계</b></td><td><b>${adWon(s('target'))}</b></td><td><b>${adWon(s('spent'))}</b><span class="sub">목표의 ${adPct(s('spent') / s('target') * 100)}</span></td><td><b>${adWon(s('hold'))}</b>${adHoldSub(s('hold'), s('wait'))}</td><td class="${s('rest') < 0 ? 'neg' : ''}"><b>${adWon(s('rest'))}</b></td><td>${Ms[0].remain}일</td><td><b>${p ? adWon(p.avail) : '–'}</b>${chs ? `<span class="sub">톡채널검색 하루 ${adWon(chs)} 뺌</span>` : ''}</td></tr>`;
+  return `<tr class="sum"><td data-rk="합계"><b>포탈 + SNS 합계</b></td><td><b>${adWon(s('target'))}</b></td><td><b>${adWon(s('spent'))}</b><span class="sub">목표의 ${adPct(s('spent') / s('target') * 100)}</span></td><td><b>${adWon(s('hold'))}</b>${adHoldSub(s('hold'), s('wait'))}</td><td class="${s('rest') < 0 ? 'neg' : ''}"><b>${adWon(s('rest'))}</b></td><td>${Ms[0].remain}일</td><td><b>${p ? adWon(p.calc) : '–'}</b>${chs ? `<span class="sub">톡채널검색 하루 ${adWon(chs)} 뺌</span>` : ''}</td></tr>`;
 }
 function adSummary(T) {
   const L = T.linked, ck = adCk, eff = T.mode === 'eff', unit = T.P.unit, ms = AJ.MEDIA.filter(m => T.scope.some(r => r.media === m)), day = AJ.spanName(T) + (T.span > 1 ? ' 하루' : '');
@@ -2194,10 +2194,11 @@ function adSummary(T) {
   const Ms = AJ.GROUPS.map(g => T.months[g.key]).filter(M => M.target), lim = T.limits.filter(p => p.avail != null);
   let h = `<section><div class="sec-h"><h2>${day} 예산</h2><span class="desc">포탈 + SNS 합계 · 거래액확대 + 신규고객확대 · e영업과 브랜드비용은 별도${eff ? ' · 효율 우선이라 이 금액까지만 쓰면 됩니다' : ''}</span></div>`;
   for (const p of lim) {
-    const v = ck.pools[p.key], g = p.avail - p.cur, over = x => (x > p.avail + unit ? 'neg' : '');
-    h += `<div class="card pad" style="margin-bottom:10px"><div style="font-size:22px;font-weight:700" id="adToday">${adWon(p.avail)}원</div><p style="margin:4px 0 0">지금 세팅은 ${adWon(p.cur)}원입니다. ${Math.abs(g) <= unit ? '하루 예산과 맞습니다.' : g > 0 ? `<b>${adWon(g)}원</b> ${eff ? '더 써도 됩니다.' : '늘려야 합니다.'}` : `<b>${adWon(-g)}원</b> 줄여야 합니다.`}</p>
+    const v = ck.pools[p.key], gap = Math.abs(p.avail - p.cur) <= unit ? '하루 예산과 맞습니다.' : p.avail > p.cur ? `<b>${adWon(p.avail - p.cur)}원</b> ${eff ? '더 써도 됩니다.' : '늘려야 합니다.'}` : `<b>${adWon(p.cur - p.avail)}원</b> 줄여야 합니다.`, over = x => (x > p.avail + unit ? 'neg' : '');
+    h += `<div class="card pad" style="margin-bottom:10px"><div style="font-size:22px;font-weight:700" id="adToday">${adWon(p.groups ? p.calc : p.avail)}원</div><p style="margin:4px 0 0">지금 세팅은 ${adWon(p.cur)}원입니다. ${p.own ? '' : gap}</p>
       ${p.groups ? adEven(T) : ''}<p class="hint" style="margin:2px 0 0">지금 세팅: ${p.media.filter(m => ms.includes(m)).map(m => `${esc(m)} ${adWon(T.pools[m].cur)}`).join(' · ')}</p>
-      ${adAns ? `<p style="margin:6px 0 0">클로드 제안대로면 <b class="${over(v.plan)}">${adWon(v.plan)}원</b></p>` : ''}<p style="margin:2px 0 0">조정 금액 합계${T.span > 1 ? '(하루 평균)' : ''} <b class="${v.done > v.cur ? over(v.done) : ''}">${adWon(v.done)}원</b>${(eff ? v.over : Math.abs(v.done - p.avail) > unit) ? ` <button class="btn" data-ad-fit="${esc(p.key)}">조정 금액을 하루 예산에 맞추기</button>` : ''}</p></div>`;
+      ${adAns ? `<p style="margin:6px 0 0">클로드 제안대로면 <b class="${over(v.plan)}">${adWon(v.plan)}원</b></p>` : ''}<p style="margin:2px 0 0">조정 금액 합계${T.span > 1 ? '(하루 평균)' : ''} <b class="${v.done > v.cur ? over(v.done) : ''}">${adWon(v.done)}원</b>${(eff ? v.over : Math.abs(v.done - p.avail) > unit) ? ` <button class="btn" data-ad-fit="${esc(p.key)}">조정 금액을 ${p.own ? '실제 목표예산' : '하루 예산'}에 맞추기</button>` : ''}</p>
+      ${p.groups && !eff ? `<div class="bar2" style="margin:8px 0 0"><span class="field"><label for="adOwn"><b>실제 목표예산${T.span > 1 ? '(하루 평균)' : '(하루)'}</b></label> <input type="text" inputmode="numeric" class="won" style="width:110px" id="adOwn" value="${p.own ? AJ.won(p.avail) : ''}" placeholder="${AJ.won(p.calc)}"> 원</span><span${p.own ? '' : ' class="hint"'}>${p.own ? `지금 세팅에서 ${gap}` : '넣으면 이 금액에 맞춰 조정합니다. 비워 두면 맨 위 금액을 씁니다'}</span></div>` : ''}</div>`;
   }
   if (T.nextM && adNext) { const p = adNext.limits.find(x => x.groups), a = AJ.md(adNext.apply), nm = AJ.spanName(adNext); h += `<div class="card pad" style="margin-bottom:10px" id="adNextM"><b>${nm}은 ${+C.iso(adNext.apply).slice(5, 7)}월 예산으로 따로 조정합니다.</b><p style="margin:4px 0 6px">${p ? `하루 예산 <b>${adWon(p.avail)}원</b> · 지금 세팅 ${adWon(p.cur)}원` : `저장된 목표 파일에 ${+C.iso(adNext.apply).slice(5, 7)}월 목표가 없습니다. 목표 엑셀을 이 화면에 끌어다 놓으면 하루 예산이 나옵니다.`}</p>${p ? adEven(adNext) : ''}<button class="btn" data-ad="nextm">${a}부터 조정하기</button></div>`; }
   const noT = ms.filter(m => T.limitOf(m).avail == null); if (noT.length) h += `<p class="hint">월 목표가 없는 ${esc(noT.join(', '))}은 계산에 넣지 못했습니다. 지금 세팅 ${adWon(noT.reduce((a, m) => a + T.pools[m].cur, 0))}원</p>`;
@@ -2335,6 +2336,7 @@ document.addEventListener('click', async e => {
   if (ds.adAgx != null) { const x = adCmts(adT)[+ds.adAgx], m = { ...(adDay().agMap || {}) }; if (x) { if (ds.add) m[x.key] = [...x.ids, ds.add].join(','); else if (ds.id) m[x.key] = x.ids.filter(id => id !== ds.id).join(',') || '-'; else delete m[x.key]; await adSet({ agMap: m }); render(true); } return; }
   if (ds.adMode) { AD.mode = { ...(AD.mode || {}), v: ds.adMode, ts: Date.now() }; await adSave(); render(true); return; }
   if (ds.adFit) {
+    adBuild();      // 목표예산을 넣고 바로 누르면 화면이 아직 넣기 전 금액이다
     const v = AJ.rebalance(adT, adAns, st, ds.adFit);
     if (!v) { toast('최소 일예산으로 다 채워도 예산을 넘습니다. 끌 그룹을 먼저 정해 주세요'); return; }
     const was = adCk, on = Object.keys(v);
@@ -2386,6 +2388,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const t = e.target, ds = t.dataset; if (S.page !== 'adjust' || !R) return;
   if (t.id === 'adApply') { if (t.value) { S.adApply = t.value === adReal() ? '' : t.value; adPaste = false; render(true); } }
+  else if (t.id === 'adOwn') { const v = AJ.money(t.value); if (t.value.trim() && v == null) { toast('금액을 숫자로 넣어 주세요'); return; } await adSet({ own: v || null }); adLater(); }
   else if (t.id === 'adTo') { await adSet({ to: t.value || '' }); render(true); }
   else if (ds.adClaim) { const v = Math.round(AJ.money(t.value) || 0), k = `${C.iso(adT.mon)}|${ds.adClaim}`; await adCapx(o => { o.claim = { ...o.claim }; if (v > 0) o.claim[k] = v; else delete o.claim[k]; }); }
   else if (ds.adm) { const v = parseFloat(t.value.replace(/[,%원\s]/g, '')); AD.mode = { ...(AD.mode || {}), [ds.adm]: v > 0 ? v : null, ts: Date.now() }; await adSave(); adLater(); }
