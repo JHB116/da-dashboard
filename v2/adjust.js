@@ -28,6 +28,10 @@
 - 효율이 좋은 행은 예산이 부족해도 OFF하지 않는다.
 - 거래액확대 행은 판정ROAS ${DEF.low}% 미만이면 매출이 있어도 OFF한다. ${DEF.low}% 이상이면서 효율이 낮은 행은 감액한다.
 - 집행 2일이 지나고 오늘까지 매출이 0이면 OFF한다. 신규고객확대는 가입이 0이면 OFF한다.
+- 새로 시작한 그룹은 누적 광고비가 10만원 미만이면 매출이 0이거나 판정ROAS가 ${DEF.low}% 미만이어도 집행 이틀째까지는 OFF하지 않고 유지한다.
+- 사흘째(월요일 시작이면 수요일)에 다시 보고, 매출이 0이거나 판정ROAS가 ${DEF.low}% 미만이면 OFF한다.
+- 누적 광고비가 10만원 이상이면 이틀째라도 위 기준으로 OFF한다.
+- 표의 집행일수와 누적광고비는 어제까지의 값이다. 집행일수가 1이면 오늘이 이틀째, 2면 사흘째다. 새로 시작한 그룹은 이 기준이 다른 OFF 기준보다 먼저다.
 - 신규고객확대는 ROAS가 아니라 가입CPA로 판단한다. 가입이 0이거나, 가입CPA가 기준을 넘고 매출도 0이면 OFF한다.
 - 위 OFF 기준보다 월요일 규칙(OFF 대신 최소 금액)과 L+DAY 규칙(최소 100,000원)이 먼저다.
 - 어제까지 집행 전이라 실적이 없는 행은 OFF 기준을 적용하지 않는다.
@@ -1279,11 +1283,13 @@
       else if (!POOL.includes(x.src) && !T.caps.some(c => c.key === `${x.src}|${x.pno}`)) res.errors.push(`새로 해볼 것 '${x.title}': ${x.src} 기획전 ${x.pno || '?'}의 총예산이 시트에 없습니다`);
       if (k.v < T.P.min) res.errors.push(`새로 해볼 것 '${x.title}': 최소 일예산보다 적습니다`);
     }
+    // 새로 시작한 그룹(오늘이 이틀째까지 = 어제까지 집행 1일 이하, 누적 10만원 미만)은 OFF 기준을 미룬다
+    const fresh = r => r.all.days < 2 && r.all.cost < DEF.minCost;
     // 판단 원칙과 어긋난 행은 알리기만 하고 금액은 바꾸지 않는다
     if (ans || Object.keys(st).length) {
       const run = T.scope.filter(r => r.state === 'run' || r.state === 'off'), m = r => res.mean.get(r.id), say = (t, l, f) => { if (l.length) res.warns.push(`${t}: ${l.map(f).join(', ')}`); }, nowOf = r => dayMean(T, r, res.plan.get(r.id)), sale = run.filter(r => r.src === '거래액확대' && r.judge != null && r.hasData);
       say(`증액 누락. 판정ROAS ${T.P.goal}% 이상인데 늘리지 않은 행`, sale.filter(r => r.state === 'run' && r.judge >= T.P.goal && m(r) <= nowOf(r) + 0.5), r => `${r.id}(${pc(r.judge)})`);
-      if (C.dow(T.apply) !== 1) say(`OFF 누락. 판정ROAS ${T.P.low}% 미만인데 켜 둔 행`, sale.filter(r => r.judge < T.P.low && m(r) > 0 && !r.lday), r => `${r.id}(${pc(r.judge)})`);
+      if (C.dow(T.apply) !== 1) say(`OFF 누락. 판정ROAS ${T.P.low}% 미만인데 켜 둔 행`, sale.filter(r => r.judge < T.P.low && m(r) > 0 && !r.lday && !fresh(r)), r => `${r.id}(${pc(r.judge)})`);
       if (ans) say('행 누락. Claude 답에 없는 그룹', ans.lost, x => x);
       if (ans) say('날짜별 금액이 정해진 행인데 days 없이 금액만 바뀐 행(적힌 날마다 같은 금액으로 넣음)', run.filter(r => { const a = ans.rows.get(r.id), v = r.plan.filter((x, i) => x > 0 && T.sheet.days[i] >= T.apply); return r.dated && a && !a.days && a.budget > 0 && a.budget !== r.cur && !(st[r.id] || {}).d && v.some(x => x !== v[0]); }), r => r.id);
     }

@@ -98,7 +98,7 @@ test('내보내기: 시트 줄 순서 · 빈 줄 · 대상 아닌 행 유지', (
 });
 test('요약: 한도 · 지면 운영 · 원칙이 들어가고 체크용 열은 빠진다', () => {
   const T = build(), p = A.prompt(T, { memo: '골프는 재고 부족', similar: A.similarFinder(C.prepare(F.raw())) });
-  assert.match(p, /e영업\|900003\|.*970,000/); assert.match(p, /미운영/); assert.match(p, /골프는 재고 부족/); assert.ok(!/집행 3일 미만|10만원 미만|3일은 그대로|규칙이 부딪힐|목표 ROAS|45만원/.test(p)); assert.ok(!p.includes('담당자A') && !/NaN|undefined|Infinity/.test(p));
+  assert.match(p, /e영업\|900003\|.*970,000/); assert.match(p, /미운영/); assert.match(p, /골프는 재고 부족/); assert.ok(!/집행 3일 미만|숫자로 단정하지|3일은 그대로|규칙이 부딪힐|목표 ROAS|45만원/.test(p)); assert.ok(!p.includes('담당자A') && !/NaN|undefined|Infinity/.test(p));
 });
 test('지난 조정의 전후 실적 · 기록 합치기', () => {
   const T0 = build(), T = build({ logs: [{ date: '2026-12-15', items: [{ key: row(T0, '5행').key, name: 'x', what: '50,000 → 100,000', status: 'ok' }] }] }), h = A.history(T)[0];
@@ -617,6 +617,11 @@ test('원칙 경고: 증액 누락 · OFF 누락 · 행 누락', () => {
   const w = A.check(T, ans(T, { rows: [{ id: '5행', budget: 100000 }, { id: '6행', budget: 50000 }, { id: '12행', budget: 120000 }] }), {}).warns.join('\n');
   assert.match(w, /증액 누락.*5행\(1200%\)/); assert.match(w, /OFF 누락.*6행\(150%\)/); assert.doesNotMatch(w, /OFF 누락.*11행/); assert.doesNotMatch(w, /증액 폭/); assert.match(w, /행 누락.*3행/);
   assert.doesNotMatch(A.check(T, null, {}).warns.join(), /누락/);
+});
+test('새로 시작한 그룹: 이틀째까지 누적 10만원 미만이면 OFF 누락으로 알리지 않는다', () => {
+  const w = (days, cost) => { const T = wk({}), r = row(T, '6행'); r.judge = 0; r.all = { ...r.all, days, cost }; return A.check(T, ans(T, { rows: [{ id: '6행', budget: 50000 }] }), {}).warns.join('\n'); }, off = /OFF 누락.*6행/;
+  assert.doesNotMatch(w(1, 99999), off); assert.match(w(1, 100000), off); assert.match(w(2, 50000), off);
+  assert.match(A.prompt(build()), /이틀째까지는 OFF하지 않고 유지한다\.\n- 사흘째\(월요일 시작이면 수요일\)/);
 });
 test('나눠 붙여넣은 시트를 다시 읽으면 하루 평균으로 보고, 바뀐 설정이나 날짜별 금액으로 오해하지 않는다', () => {
   const r0 = F.raw(); r0.f.d.forEach((d, i) => { const k = A.WEIGHTS.카카오[(C.dow(C.dnum(r0.dates[d])) + 6) % 7]; r0.f.cost[i] *= k / 14; r0.f.trev[i] *= k * k / 196; });
