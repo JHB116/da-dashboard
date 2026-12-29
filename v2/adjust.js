@@ -26,11 +26,10 @@
 - 증액 폭에 상한은 없다. 모든 행을 같은 배수로 늘리지 말고, 판정ROAS와 구매 고객 수에 따라 다르게 정한다.
 - 판정ROAS ${DEF.goal}% 이상인 행은 유지하지 말고 증액하는 것이 기본이다. 구매 고객이 1~2명이어도 증액하고, 대신 증액 폭을 줄인다. 큰 주문은 취소 여부 확인을 reason에 적는다.
 - 효율이 좋은 행은 예산이 부족해도 OFF하지 않는다.
-- 거래액확대 행은 판정ROAS ${DEF.low}% 미만이면 매출이 있어도 OFF한다. ${DEF.low}% 이상이면서 효율이 낮은 행은 감액한다.
-- 집행 2일이 지나고 오늘까지 매출이 0이면 OFF한다. 신규고객확대는 가입이 0이면 OFF한다.
-- 새로 시작한 그룹은 누적 광고비가 10만원 미만이면 매출이 0이거나 판정ROAS가 ${DEF.low}% 미만이어도 집행 이틀째까지는 OFF하지 않고 유지한다.
-- 사흘째(월요일 시작이면 수요일)에 다시 보고, 매출이 0이거나 판정ROAS가 ${DEF.low}% 미만이면 OFF한다.
+- 새로 시작한 그룹은 누적 광고비가 10만원 미만이면 매출이나 가입이 0이거나 판정ROAS가 ${DEF.low}% 미만이어도 집행 이틀째까지는 OFF하지 않고 유지한다.
+- 사흘째(월요일 시작이면 수요일)에 다시 보고, 거래액확대는 매출이 0이거나 판정ROAS ${DEF.low}% 미만이면, 신규고객확대는 가입이 0이면 OFF한다.
 - 누적 광고비가 10만원 이상이면 이틀째라도 위 기준으로 OFF한다.
+- 판정ROAS ${DEF.low}% 이상이면서 효율이 낮은 행은 감액한다.
 - 표의 집행일수와 누적광고비는 어제까지의 값이다. 집행일수가 1이면 오늘이 이틀째, 2면 사흘째다. 새로 시작한 그룹은 이 기준이 다른 OFF 기준보다 먼저다.
 - 신규고객확대는 ROAS가 아니라 가입CPA로 판단한다. 가입이 0이거나, 가입CPA가 기준을 넘고 매출도 0이면 OFF한다.
 - 위 OFF 기준보다 월요일 규칙(OFF 대신 최소 금액)과 L+DAY 규칙(최소 100,000원)이 먼저다.
@@ -39,11 +38,16 @@
 - L+DAY 행은 당일 매출이 0이어도 OFF하지 않고 최소 100,000원을 유지한다.
 - 신규고객확대 기준은 가입CPA 5만원 이하, 첫구매CPA 20만원 이하다.
 - e영업과 브랜드비용도 기획전별 남은 돈 안에서 금액을 조정하고 새 지면 · 타겟 · 소재를 제안할 수 있다. 판정ROAS ${DEF.low}% OFF 기준은 적용하지 않는다. 새 지면 금액도 그 기획전의 남은 돈에 포함하고, ideas의 src에는 원래 비용출처를 적는다.
-- "광고반응" 타겟은 제안하지 않는다.`;
+- "광고반응" 타겟은 제안하지 않는다.
+- 하루 실적이 안 좋다고 바로 끄지 말고, 타겟이나 소재를 어떻게 바꿀지 ideas에 제안한다. 대행사 회신도 같은 기준으로 쓴다.
+- 네이버(스마트채널 · 홈피드)는 스크립트 문제로 전환 최적화를 적용할 수 없다. 방문 최적화를 유지하고, 전환으로 바꾸는 제안은 하지 않는다.
+- 이미지 소재는 모먼트 · 홈피드 · 인스타그램 이미지가 같이 쓰고, 배너 소재는 비즈보드 · 스마트채널이 같이 쓴다. 이미 같이 쓰는 소재를 다른 지면에 활용하라고 제안하지 않는다. 소재 실적은 같이 쓰는 지면을 합쳐서 본다.
+- 신규 소재 제작 요청은 효율이 가장 안 좋은 것 위주로 2~3개만 한다.
+- 새 지면은 소재가 준비돼야 켤 수 있다. 소재가 있는지 알 수 없으면 오늘 금액을 옮기지 말고, 소재 요청과 시작 예정일을 적는다.`;
   const PRINCIPLES = `- 소진율이 70% 미만인 그룹은 증액하지 않는다. 이유가 분명하면 예외.
 
 지난 테스트에서 ROAS가 더 좋았던 쪽
-- 카테고리 타겟, 전용 소재, 스마트채널 200 사이즈, 전환 목표 + 자동 입찰, ADID 타겟(커스텀 타겟보다)
+- 카테고리 타겟, 전용 소재, 스마트채널 200 사이즈, 전환 목표 + 자동 입찰(네이버 제외), ADID 타겟(커스텀 타겟보다)
 - 타겟 기간을 늘리면 CPUV가 조금 올랐다.`;
 
   const sq = s => String(s == null ? '' : s).replace(/[\s ]+/g, '');
@@ -152,7 +156,7 @@
   function planOn(sheet, row, n) {
     const i = sheet.days.indexOf(n);
     if (i < 0) return 0;
-    if (row.fixed) return money(row.set[i]) || 0;
+    if (row.fixed || row.exact) return money(row.set[i]) || 0;
     for (let j = i; j >= 0; j--) { if (isOff(row.set[j])) return 0; const v = money(row.set[j]); if (v != null) return v; if (sheet.full && sheet.full[j]) return 0; }
     return 0;
   }
@@ -303,7 +307,7 @@
   }
 
   // 인스타그램: 기획전번호가 같으면 그 행, 번호가 없는 행(카탈로그 등)은 이름이 들어 있는 로우. 소재 형태를 양쪽 다 알면 같아야 한다
-  const igCore = v => core(v).replace(/카탈로그|catalog|dpa|[_\-·]/gi, '');
+  const igCore = v => core(v).replace(/^[a-z]?(인스타그램|페이스북|메타)(?=[_\-·].)/, '').replace(/카탈로그|catalog|dpa|[_\-·]/gi, '');
   function linkIg(X, rows) {
     const rs = rows.filter(r => r.scope && r.media === IG), used = new Set(), memo = new Map();
     for (const [k, l] of X.by) {
@@ -563,7 +567,8 @@
     for (const r of rows) r.fixed = r.total != null || r.src === 'e영업' || r.src === '브랜드비용';
     link(X, rows); const igUsed = linkIg(X, rows); X = asSheet(X, rows); const W = dayWeights(X, apply); sheet.w = W.w; const chs = channelSearch(X, sheet, y, apply); const tgtN = targeting(rows, opt.mix, apply);
     for (const r of scope) {
-      const plan = sheet.days.map(n => planOn(sheet, r, n)), i0 = sheet.days.indexOf(apply);
+      const i0 = sheet.days.indexOf(apply); r.exact = !r.set.slice(0, i0 + 1).some(v => money(v) > 0);      // 아직 시작하지 않은 행은 시트에 적힌 날짜만 집행한다
+      const plan = sheet.days.map(n => planOn(sheet, r, n));
       r.plan = plan; r.cur = plan[i0] || 0;
       const later = plan.slice(i0).filter(v => v > 0).length, off = isOff(r.status) || isOff(r.set[i0]);
       r.state = off ? 'off' : r.cur > 0 ? 'run' : later ? 'wait' : r.fixed && plan.some(v => v > 0) ? 'done' : 'off';
@@ -606,6 +611,8 @@
     const toTotal = k => conv[k] || 1;
     let now = null, nowErr = '';
     if (opt.today && opt.today.text && C.dnum(opt.today.date) === D) { try { now = readToday(opt.today, X, scope, toTotal); } catch (e) { nowErr = e.message; } }
+    // 당일 실적을 못 받은 행: 그 매체의 실적이 하나도 없거나, 로우와도 이어진 적이 없는 행. 0으로 보지 않는다
+    for (const r of scope) r.noNow = !!now && !r.now && (!r.hasData || !scope.some(q => q.media === r.media && q.now));
     const F = { X, sheet, D, now, burnF };
     const used = (r, n) => (now && n === D ? dayEnd(F, r, planOn(sheet, r, n)).cost : planOn(sheet, r, n));      // 당일 실적이 있으면 세팅 대신 마감 예상
     // 총액이 정해진 묶음 = 비용출처 × 기획전번호. A열 값의 합이 그 기획전에 받은 총액
@@ -635,7 +642,7 @@
       const spent = spent0 + cs.spent, seen = [...caps.values()].filter(c => POOL.includes(c.src));
       const held = sum(seen, c => { const mine = c.rows.filter(r => r.media === m), T = sum(mine, r => r.total); return T ? Math.max(0, c.rest) * T / (c.base || 1) : 0; });
       const wq = rs.filter(r => !r.fixed && r.state === 'wait'), waitTo = z => sum(wq, r => sum(r.plan.filter((_, i) => sheet.days[i] >= apply && sheet.days[i] <= z), v => v)), wait = waitTo(end);
-      const inM = c => Math.min(1, (mEnd - apply + 1) / c.left), heldM = mEnd >= end ? held : sum(seen, c => { const t = sum(c.rows.filter(r => r.media === m), r => r.total); return t ? Math.max(0, c.rest) * inM(c) * t / (c.base || 1) : 0; });      // 다음 달에 쓸 몫은 이 달 목표에서 빼지 않는다
+      const inM = c => { const on = z => sum(c.rows, r => sum(r.plan.filter((_, i) => sheet.days[i] >= apply && sheet.days[i] <= z), v => v)), a = on(end); return (c.inM = a > 0 ? on(mEnd) / a : Math.min(1, (mEnd - apply + 1) / c.left)); }, heldM = mEnd >= end ? held : sum(seen, c => { const t = sum(c.rows.filter(r => r.media === m), r => r.total); return t ? Math.max(0, c.rest) * inM(c) * t / (c.base || 1) : 0; });      // 다음 달에 쓸 몫은 이 달 목표에서 빼지 않는다
       pools[m] = { media: m, budget: b, from: b == null ? '' : 'week', spent, held, wait, holdM: heldM + waitTo(mEnd), waitM: waitTo(mEnd), avail: b == null ? null : Math.max(0, Math.floor((b - spent - held - wait) / remain - cs.day)), cur: sum(rs.filter(r => !r.fixed && r.state === 'run'), r => r.cur) };
     }
     const months = {}; for (const g of GROUPS) months[g.key] = monthPlan(g, { X, apply, lastN, gap, scope, used, pools, y, caps: [...caps.values()], toTotal, chs }, opt);
@@ -694,7 +701,7 @@
     if (port) { out.chs = chs.cost(start, to) + sum(gap.filter(n => n >= start), chs.on); out.chsDay = chs.day; out.spent += out.chs; }
     if (withE) for (const s of ['e영업', '브랜드비용']) out.spent += sel(s).cost + sum(gap.filter(n => n >= start), n => mine(s, n));
     if (!out.target) return out;
-    const hold = sum(g.media, k => pools[k].holdM) + (withE ? sum(caps.filter(c => !POOL.includes(c.src) && c.rows.some(r => g.media.includes(r.media))), c => Math.max(0, c.rest)) : 0);
+    const hold = sum(g.media, k => pools[k].holdM) + (withE ? sum(caps.filter(c => !POOL.includes(c.src) && c.rows.some(r => g.media.includes(r.media))), c => Math.max(0, c.rest) * (c.inM == null ? 1 : c.inM)) : 0);
     out.hold = hold; out.wait = sum(g.media, k => pools[k].waitM); out.burn = out.spent / out.target * 100; out.pace = out.passed / dim * 100;
     out.gap = out.target * out.passed / dim - out.spent;                 // + 부족(덜 씀) · − 초과(더 씀)
     out.rest = out.target - out.spent - hold; out.day = Math.max(0, out.rest / remain); out.even = out.target / dim;
@@ -960,14 +967,14 @@
   // 그날 마감 예상: 앞으로 쓸 돈(세팅 × 평소 소진율 − 지금까지 쓴 돈)은 최근 7일 ROAS 로 번다고 본다. 광고비 열이 없으면 시각 비율만큼 쓴 것으로 본다
   function dayEnd(F, r, set) {
     const base = set * (F.burnF[r.media] || 1), w = F.now ? r.now : null;
-    if (!F.now) return { cost: base, trev: base * r.rev, so: 0 };
+    if (!F.now || r.noNow) return { cost: base, trev: base * r.rev, so: 0 };
     const so = F.now.hasCost ? (w ? w.cost : 0) : base * shareAt(F.now.hour), cost = Math.max(so, base);
     return { cost, trev: (w ? w.trev : 0) + (cost - so) * r.rev, so };
   }
   // 행마다 오늘 예상 ROAS = 지금까지의 총결제거래액 ÷ 지금까지 쓴 돈. 쓴 돈은 오늘 돌고 있는 세팅 금액 × 조회 시각까지의 소진 비중(HOURS) (조정안의 새 금액은 섞지 않는다)
   // 당일 표에 광고비 열이 있으면 그 값. 당일 실적이 없으면 null
   function todayOf(T, r) {
-    if (!T.now) return null;
+    if (!T.now || r.noNow) return null;
     const set = r.offAny ? 0 : planOn(T.sheet, r, T.D);
     const cost = T.now.hasCost ? (r.now ? r.now.cost : 0) : set * shareAt(T.now.hour), trev = r.now ? r.now.trev : 0;
     return cost > 0 ? { cost, trev, roas: trev / cost * 100, live: !!r.now, how: T.now.hasCost ? 'real' : 'hour', set } : null;
@@ -981,7 +988,7 @@
   // 판정ROAS = (금주 + 당일 총결제거래액) ÷ (금주 광고비 + 현재 설정 × 시간대 소진 비중). 실적을 가를 수 없는 행끼리는 합쳐서 본다
   function judge(T, r) {
     const rs = r.mates || [r], w = total(T.X, [...new Set(rs.flatMap(q => q.idx))], T.mon, T.y); let { cost, trev } = w;
-    if (T.now && T.D >= T.mon && T.D <= T.end) for (const q of rs) { cost += (q.offAny ? 0 : planOn(T.sheet, q, T.D)) * shareAt(T.now.hour); trev += q.now ? q.now.trev : 0; }
+    if (T.now && T.D >= T.mon && T.D <= T.end) for (const q of rs) if (!q.noNow) { cost += (q.offAny ? 0 : planOn(T.sheet, q, T.D)) * shareAt(T.now.hour); trev += q.now ? q.now.trev : 0; }
     return cost > 0 ? trev / cost * 100 : null;
   }
   // 오늘 · 이번 주 · 이달 예상 실적 (거래액확대 + 신규고객확대). val(r) = 적용일부터의 하루 금액
@@ -1000,7 +1007,7 @@
         const d = Z();
         for (const r of rs) plus(d, n === D ? dayEnd(F, r, setOn(r, n)) : { cost: setOn(r, n) * F.burnF[m], trev: setOn(r, n) * F.burnF[m] * r.rev });
         if (n >= apply) for (const x of ideas) { const a = avgOf(T.avg, x.media, x.product, x.src), c = x.v * F.burnF[m]; plus(d, { cost: c, trev: c * (a && a.k28.roas || 0) / 100 }); }
-        if (n === D && T.now) { const q = T.now.sofar[m], one = sum(rs, r => (r.now ? r.now.cost : 0)), rev = sum(rs, r => (r.now ? r.now.trev : 0)); plus(d, { cost: T.now.hasCost ? q.cost - one : 0, trev: q.trev - rev }); sofar = { cost: T.now.hasCost ? q.cost : null, trev: q.trev }; }      // 시트 행과 잇지 못한 실적도 합계에는 넣는다
+        if (n === D && T.now) { const q = T.now.sofar[m], one = sum(rs, r => (r.now ? r.now.cost : 0)), rev = sum(rs, r => (r.now ? r.now.trev : 0)); plus(d, { cost: T.now.hasCost ? q.cost - one : 0, trev: q.trev - rev }); sofar = { cost: T.now.hasCost ? q.cost : null, trev: q.trev, none: !q.trev && !q.cost && rs.length > 0 && rs.every(r => r.noNow) }; }      // 시트 행과 잇지 못한 실적도 합계에는 넣는다
         if (n === D) plus(today, d); if (n <= end) plus(week, d); if (n <= me) plus(month, d);
       }
       return { name: name || m, media: m, sofar, today, week, month };
@@ -1112,7 +1119,7 @@
     const M = T.month, eff = T.mode === 'eff', kv = (x, v) => (v == null ? '-' : x.k === 'roas' ? pc(v) : won(v) + '원');
     L.push(`## 오늘 조정 방식: ${eff ? '효율 우선' : '예산 우선'}`);
     if (eff) {
-      L.push('월말 예상 효율이 목표에 닿게 조정한다. 예산은 넘지 말아야 할 상한이고, 효율이 안 나오면 다 쓰지 않아도 된다.', `월말까지 ${M.remain}일. 예상은 최근 7일 효율이 그대로 이어진다고 본 값이라, 증액하면 효율이 떨어질 수 있다는 점을 감안한다.`);
+      L.push('월말 예상 효율이 목표에 닿게 조정한다. 예산은 넘지 말아야 할 상한이다.', `한도를 다 채우지 않아도 된다. 전체 합산 ROAS ${pc(T.goal.set && T.goal.roas ? T.goal.roas : DEF.goal)}에 가까워지도록 정한다.`, `월말까지 ${M.remain}일. 예상은 최근 7일 효율이 그대로 이어진다고 본 값이라, 증액하면 효율이 떨어질 수 있다는 점을 감안한다.`);
       for (const x of project(T, r => r.cur)) if (x.cost > 0) L.push(`- ${x.name}: ${x.k === 'roas' ? '' : `목표 ${kv(x, x.goal)}, `}이달 지금까지 ${kv(x, x.now)}, 지금 세팅대로면 월말 ${kv(x, x.proj)}${x.need != null && x.k !== 'roas' ? `, 남은 기간에 필요한 효율 ${kv(x, x.need)}` : ''}`);
       if (T.goal.set) L.push(`담당자가 정한 목표: DA 전체(포탈 + SNS, 거래액확대 + 신규고객확대) 월말 누적 순결제 ROAS ${pc(T.goal.nroas)}. 최근 28일 비율로 환산한 총결제 ${pc(T.goal.roas)}. 판단 원칙의 전체 합산 목표 대신 이 목표를 쓴다. 이 양식의 숫자는 총결제이므로 환산한 총결제 값과 비교한다. 매체마다 맞출 필요는 없고 합계만 닿으면 된다.`);
       L.push('summary에 제안대로 했을 때 목표에 닿는지와, 닿지 않으면 무엇이 더 필요한지 적어 주세요.');
@@ -1137,17 +1144,17 @@
     L.push('', '## 판단 원칙', RULES);
     L.push('', '## 참고 (지난 운영 기준과 테스트 결과. 그대로 따를 필요는 없고 판단은 직접 한다)', (o.principles || PRINCIPLES).trim());
     if (o.memo && o.memo.trim()) L.push('', '## 오늘 메모 (우선 반영)', o.memo.trim());
-    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '의견은 기획전번호, 지면(모먼트=디스플레이), ADID/관심사가 모두 맞는 행에만 연결한다. 하나라도 다르면 ids에 넣지 않고, 적혀 있지 않아 어느 행인지 알 수 없으면 ids를 비우고 reply에서 어느 행인지 묻는다.','줄 번호|자동으로 찾은 행|후보(붙이지 않음)|내용', ...ag] : []))(matchAgency(T, o.agency, o.agMap).map((x, i) => `C${i + 1}|${x.ids.join(' ') || '-'}${x.broad.length ? `(${x.broad.join(', ')} 표기가 없어 붙이지 않음)` : ''}|${x.cand.join(' ') || '-'}|${x.text.slice(0, 80)}`)));
+    if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '의견은 기획전번호, 지면(모먼트=디스플레이), ADID/관심사/E(e영업)가 모두 맞는 행에만 연결한다. 하나라도 다르면 ids에 넣지 않고, 적혀 있지 않아 알 수 없으면 ids를 비우고 reply에서 어느 지면 · 타겟인지 묻는다.','줄 번호|자동으로 찾은 행|후보(붙이지 않음)|내용', ...ag] : []))(matchAgency(T, o.agency, o.agMap).map((x, i) => `C${i + 1}|${x.ids.join(' ') || '-'}${x.broad.length ? `(${x.broad.join(', ')} 표기가 없어 붙이지 않음)` : ''}|${x.cand.join(' ') || '-'}|${x.text.slice(0, 80)}`)));
     L.push('', '## 상품별 평균', '상품|비용출처|총결제ROAS7일|총결제ROAS28일|순결제ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
     for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), pc(a.k28.nroas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
     L.push('', '## 그룹별 현황', 'id는 예산시트의 행 번호다. 설명과 reason에서도 이 번호(예: ' + (run[0] || { id: '6행' }).id + ')로 부른다.', ...(run.some(r => r.shaped) ? ['현재 = 적용 기간의 하루 평균 금액.'] : []), `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
     for (const r of run) L.push([r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', r.name, r.grp, r.state === 'off' ? '꺼짐' : r.fixed ? '총액고정' : '집행중', ...evs.map(k => { if (k === '소진율' && r.burnX) return '판단 제외'; const v = evNum(k, r); return v == null ? '-' : v; }), r.state === 'run' ? `${r.ref ? won(r.ref).replace(/,/g, '') : 'OFF'}${r.why ? `(${r.why})` : ''}` : '-', [...r.sig, ...(r.chg ? [`${md(r.chg.n)} 세팅 변경 ${won(r.chg.from)}→${won(r.chg.to)}`] : []), ...(r.mates ? [`실적이 ${r.mates.map(q => q.id).join('+')}와 섞여 있음(소진율은 합친 기준)`] : []), ...(r.via === 'name' ? ['다른 기획전으로 돌던 같은 이름 그룹의 실적'] : []), ...(!r.idx.length && r.started ? ['로우 연결 안 됨'] : [])].join(', ') || '-'].join('|'));
-    const fr = v => (v && v.cost > 0 ? pc(v.trev / v.cost * 100) : '-'), fc = v => (v ? `${v.cost == null ? '-' : won(v.cost)}/${won(v.trev)}/${v.cost == null ? '-' : fr(v)}` : '-');
+    const fr = v => (v && v.cost > 0 ? pc(v.trev / v.cost * 100) : '-'), fc = v => (v && v.none ? '당일 실적 없음' : v ? `${v.cost == null ? '-' : won(v.cost)}/${won(v.trev)}/${v.cost == null ? '-' : fr(v)}` : '-');
     L.push('', `## 예상 실적 (지금 세팅대로, 광고비/총결제거래액/총결제ROAS)`, `앞으로 쓸 돈은 최근 7일 ROAS로 번다고 본 값.`, `구분|${T.now ? `${md(T.D)} ${T.now.hour}시까지|` : ''}${md(T.D)} 마감 예상|이번 주 예상|${+C.iso(T.D).slice(5, 7)}월 예상|월 목표`);
     const fs = forecast(T, r => r.cur), all = fs.filter(x => x.total), addUp = k => (all.every(x => x[k]) ? { cost: all.every(x => x[k].cost != null) ? sum(all, x => x[k].cost) : null, trev: sum(all, x => x[k].trev) } : null);
     if (all.length > 1) fs.push({ name: '전체 합산', sofar: addUp('sofar'), today: addUp('today'), week: addUp('week'), month: addUp('month'), target: addUp('target') });
     for (const x of fs) L.push([x.name, ...(T.now ? [fc(x.sofar)] : []), fc(x.today), fc(x.week), fc(x.month), x.target ? `${won(x.target.cost)}/${won(x.target.trev)}` : '-'].join('|'));
-    if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 금주 누적과 합친 판정ROAS로 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`)), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}총결제고객수|가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), ...['tpay', 'join', 'fp'].map(k => (T.now.cols.includes(k) ? won(r.now[k]) : '-'))].join('|')); }
+    if (T.now) { L.push('', `## 당일 실적 (${md(T.D)} ${T.now.hour}시까지)`, '하루가 끝나지 않은 숫자다. 거래액은 늦게 잡힐 수 있으니 이것만으로 크게 바꾸지 말고 금주 누적과 합친 판정ROAS로 본다.', ...(T.now.hasCost ? [] : MEDIA.filter(m => T.scope.some(r => r.media === m)).map(m => `- ${m}: 당일 광고비를 받지 못했다. 당일 ROAS와 남은 금액을 계산하지 않는다.`)), `id|${T.now.hasCost ? '광고비|' : ''}총결제거래액|${T.now.hasCost ? '총결제ROAS|' : ''}총결제고객수|가입|첫구매`); for (const r of run) if (r.now) L.push([r.id, ...(T.now.hasCost ? [won(r.now.cost)] : []), won(r.now.trev), ...(T.now.hasCost ? [fr(r.now)] : []), ...['tpay', 'join', 'fp'].map(k => (T.now.cols.includes(k) ? won(r.now[k]) : '-'))].join('|')); const no = run.filter(r => r.noNow && r.state === 'run'); if (no.length) L.push(`당일 실적 없음: ${no.map(r => r.id).join(' ')}. 0이 아니라 받지 못한 것이다. 이 행의 판정ROAS는 어제까지 실적으로만 계산했다.`); }
     const dt = run.filter(r => r.dated); if (dt.length) L.push('', '## 날짜별 금액이나 종료일이 정해진 행', '적지 않으면 아래 금액 그대로 쓴다. 바꾸려면 days에 날짜별로 적는다. 아래에 없는 날은 집행하지 않는다.', ...dt.map(r => `${r.id}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`));
     const wait = T.scope.filter(r => r.state === 'wait');
     if (wait.length) { L.push('', '집행 예정(금액은 이미 떼어 둠)'); for (const r of wait) L.push(`${r.id}|${r.media} ${r.product}|${r.src}|${r.pno}|${r.name}|${T.sheet.days.map((n, i) => (n >= T.apply && r.plan[i] ? `${md(n)} ${won(r.plan[i])}` : '')).filter(Boolean).join(', ')}`); }
@@ -1162,8 +1169,8 @@
     const hs = history(T);
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 총결제ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
     L.push('', '## 답 형식', '먼저 오늘 판단을 5줄 안으로 설명하고, 이어서 아래 모양의 JSON 코드블록 하나를 붙여 주세요. 화면이 이 JSON을 읽습니다.',
-      `- rows: 그룹별 현황의 모든 그룹(${run.length}개). 바꾸지 않는 그룹도 넣고 budget에 현재 금액을 그대로 적는다. action은 증액 · 감액 · 유지 · OFF 중 하나. 유지는 reason을 한 문장으로 짧게 쓰고 evidence는 비워도 된다. budget은 ${T.span > 1 ? '적용 기간의 하루 평균 금액' : '하루 예산'}, 끄면 0. 이미 꺼진 그룹을 그대로 두면 유지에 0, 다시 켜면 증액.${T.span > 1 ? ` 행사 종료처럼 날짜별 금액이 정해진 행만 days에 적는다. 요일 효율 때문에 나누지는 않는다. 예: "days":{"${C.iso(T.to)}":50000}` : ''}`, '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
-      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. lines는 그 의견이 적힌 줄 번호(위 표의 C번호), ids는 그 의견이 가리키는 행의 id 전부(특정 행이 아니면 빈 배열). 형식: "agency":[{"lines":["C1"],"ids":["6행"],"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
+      `- rows: 그룹별 현황의 모든 그룹(${run.length}개). 바꾸지 않는 그룹도 넣고 budget에 현재 금액을 그대로 적는다. action은 증액 · 감액 · 유지 · OFF 중 하나. 유지는 reason을 한 문장으로 짧게 쓰고 evidence는 비워도 된다. budget은 ${T.span > 1 ? '적용 기간의 하루 평균 금액' : '하루 예산'}, 끄면 0. 이미 꺼진 그룹을 그대로 두면 유지에 0, 다시 켜면 증액.${T.span > 1 ? ` 행사 종료처럼 날짜별 금액이 정해진 행만 days에 적는다. 요일 효율 때문에 나누지는 않는다. 예: "days":{"${C.iso(T.to)}":50000}` : ''}`, '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- ideas의 todo는 대행사가 할 일이다. ${o.agency && o.agency.trim() ? 'reply와 같은 말투로 쓰고, reply에 이미 적은 요청은 다시 넣지 않는다' : '짧은 명사형으로 쓰고 행 번호는 쓰지 않는다'}. 대행사가 할 일이 없으면 빈 문자열로 둔다.`, `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
+      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, lines는 그 의견이 적힌 줄 번호(위 표의 C번호)를 모두 적고, comment는 요약하지 말고 빈 문자열로 둔다. ids는 그 의견이 가리키는 행의 id 전부(특정 행이 아니면 빈 배열). 형식: "agency":[{"lines":["C1"],"ids":["6행"],"comment":"","verdict":"보류","reply":"답변"}]', "- reply는 짧은 명사형으로 쓴다. 조치가 여러 개면 줄바꿈(\\n)으로 나눈다. 숫자는 꼭 필요할 때만 쓴다. 대행사에 받을 것이 있을 때만 '공유 부탁드립니다', '제안 요청'처럼 쓴다. 행 번호는 쓰지 않는다. 코멘트에 지면이 여러 개면 지면마다 답을 빠뜨리지 않는다. 예시:", '  진행', '  확인, 내일까지 모니터링 후 격차 유지되면 교체', '  당일 거래액 발생해 기존 소재 유지, 고단가 아우터 소재 추가', '  모먼트는 CTR 낮아 타겟 유지하고 소재 교체 제안 요청', '  진행해주시고 적용할 연령대 공유 부탁드립니다'] : []), '```json',
       '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"6행","action":"증액","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"6행","metric":"총결제ROAS7일","value":512}]},', '         {"id":"7행","action":"유지","budget":50000,"reason":"한 문장","evidence":[]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
     return L.join('\n');
   }
@@ -1236,7 +1243,7 @@
       const r = by.get(idOf(T.scope, x.id)), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });
     });
-    const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply), lines: (Array.isArray(x.lines) ? x.lines : x.lines != null ? [x.lines] : []).map(v => parseInt(String(v).replace(/\D/g, ''), 10)).filter(v => v > 0), ids: [...new Set((Array.isArray(x.ids) ? x.ids : x.id ? [x.id] : []).map(v => idOf(T.scope, v)))].filter(v => by.has(v)) })).filter(x => x.comment || x.reply);
+    const agency = (Array.isArray(o.agency) ? o.agency : []).map((x, i) => ({ i, comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply), lines: (Array.isArray(x.lines) ? x.lines : x.lines != null ? [x.lines] : []).map(v => parseInt(String(v).replace(/\D/g, ''), 10)).filter(v => v > 0), ids: [...new Set((Array.isArray(x.ids) ? x.ids : x.id ? [x.id] : []).map(v => idOf(T.scope, v)))].filter(v => by.has(v)) })).filter(x => x.comment || x.reply);
     return { summary: text1(o.summary), rows, ideas, agency, warn, lost };
   }
 
@@ -1328,29 +1335,35 @@
   // 하루치 열 하나
   const dayColumn = (T, ck, n) => sheetCells(T, ck, [T.sheet.days.indexOf(n)]).map(l => l[0]).join('\n');
   // 예산시트와 같은 표(제목 줄부터, 행 · 열 순서 그대로)에서 적용 기간의 세팅 칸만 조정 금액으로 바꾼 것
+  // 시트에 넣는 금액은 쉼표 없는 숫자로 쓴다. '50,000'은 글자로 들어가 합계 수식에서 빠질 수 있다
+  const num = v => String(Math.round(v)), plain = v => (/^\s*-?\d{1,3}(,\d{3})+(\.0+)?\s*$/.test(v) ? v.replace(/[,\s]|\.0+\s*$/g, '') : v);
+  // 시트 아래쪽 합계 행의 이름 → 더할 행
+  const SUMROW = [[/^(TOTAL|합계|총합계)$/i, () => true], [/^EMKT/i, r => r.src !== 'e영업'], [/^거래액확대$/, r => r.src === '거래액확대'], [/^신규고객확대$/, r => r.src === '신규고객확대'], [/^e영업$/i, r => r.src === 'e영업'], [/^(카카오|네이버|인스타그램)$/, (r, k) => r.media === k && r.src !== 'e영업']];
   function sheetTable(T, ck) {
-    const i0 = T.sheet.days.indexOf(T.apply), cols = Array.from({ length: T.span }, (_, j) => i0 + j), v = sheetCells(T, ck, cols), row = r => Array.from({ length: T.sheet.lastCol + 1 }, (_, i) => r[i] || '');
-    return [row(T.sheet.head), ...T.sheet.body.map((r, l) => { const o = row(r); cols.forEach((c, j) => { o[T.sheet.setCols[c]] = v[l][j]; }); return o; })];
+    const i0 = T.sheet.days.indexOf(T.apply), cols = Array.from({ length: T.span }, (_, j) => i0 + j), v = sheetCells(T, ck, cols), row = r => Array.from({ length: T.sheet.lastCol + 1 }, (_, i) => plain(r[i] || ''));
+    const at = new Map(T.rows.map(r => [r.line, r])), last = Math.max(...at.keys()), sumOf = r => { const k = sq(r[T.sheet.head.indexOf('비용출처')]), hit = SUMROW.find(x => x[0].test(k)); return hit && (q => hit[1](q, k)); };
+    return [row(T.sheet.head), ...T.sheet.body.map((r, l) => { const o = row(r), f = l > last && !at.has(l) && sumOf(r); cols.forEach((c, j) => { o[T.sheet.setCols[c]] = f ? num(sum([...at].filter(([, q]) => f(q)), ([i]) => money(v[i][j]) || 0)) : v[l][j]; }); return o; })];
   }
   function sheetCells(T, ck, cols) {
     const by = new Map(T.rows.map(r => [r.line, r]));
     return T.sheet.body.map((cells, line) => { const r = by.get(line); return cols.map(i => {
-      const raw = cells[T.sheet.setCols[i]] || '';
+      const raw = plain(cells[T.sheet.setCols[i]] || '');
       if (!r || !r.scope || r.state === 'wait' || r.state === 'done') return raw;
       const v = ck.days.get(r.id)[i], now = ck.plan.get(r.id)[i];
-      if (v === now && !(ck.chg.has(r.id) && v)) return r.state === 'off' ? raw || 'OFF' : now ? won(now) : raw;
+      if (v === now && !(ck.chg.has(r.id) && v)) return r.state === 'off' ? raw || 'OFF' : now ? num(now) : raw;
       if (!v) return r.fixed && T.sheet.days[i] > lastDay(T, r) ? raw : 'OFF';
-      return won(v);
+      return num(v);
     }); });
   }
   const spanName = T => (T.span > 1 ? `${md(T.apply)}~${md(T.to)}` : md(T.apply));
-  function newRows(T, ck) { return ck.ideas.filter(k => k.s === 'ok' && k.v > 0 && !k.x.id).map(({ x, v }) => ['', x.src, x.media, x.product, '', x.title, '', x.pno, '집행예정', ...T.sheet.days.map(n => (n >= T.apply && n <= T.to ? won(v) : ''))].join('\t')).join('\n'); }
+  function newRows(T, ck) { return ck.ideas.filter(k => k.s === 'ok' && k.v > 0 && !k.x.id).map(({ x, v }) => ['', x.src, x.media, x.product, '', x.title, '', x.pno, '집행예정', ...T.sheet.days.map(n => (n >= T.apply && n <= T.to ? num(v) : ''))].join('\t')).join('\n'); }
   // ── 대행사 코멘트를 줄마다 시트 행에 붙인다 ─────────────────────────
   // 행 id · 광고그룹ID → 기획전번호 → 그룹 · 행사 이름(전체 → 일부) 순으로 찾고, 줄에 적힌 매체 · 상품 · 타겟 · 비용출처 · (여성) 같은 구분으로 좁힌다
   // 이름만 있는 줄은 제목으로 보고 아래 줄에 이어 쓴다. map = 사람이 고친 것 {줄: '행 id' | '-'}
   const cmtKey = v => sq(v).toLowerCase().replace(/[_\-·:,.()\[\]{}<>*#■□●○▶▷◆◇※~!?'"“”‘’\/|+]/g, '');
   const JOSA = /(으로|에서|까지|부터|은|는|이|가|을|를|의|도|만|에|로|와|과|및)$/;
   const GENERIC = /^(기획전|시즌오프|디스플레이|비즈보드|스마트채널|홈피드|모먼트|카카오|네이버|인스타그램?|카탈로그|이미지|동영상|소재|타겟|타겟팅|캠페인|광고그룹|그룹|광고비|거래액|거래액확대|신규고객확대|신규고객|신규가입|브랜드|브랜드비용|구매|고객|고객사|장바구니|관심사|adid|roas|cpa|ctr|cpc|cvr|예산|일예산|증액|감액|유지|제안|요청|진행|교체|효율|전환|노출|클릭|세팅|여성|남성|여성의류|크리스마스|아울렛|페스타|세일|위크|12월|11월|1월)$/;
+  const HELLO = /^(?=.{0,24}$)(안녕하세요|안녕하십니까|감사합니다|수고하세요|수고하십니다|고맙습니다|확인부탁드립니다|금일의견드립니다)/;
   function matchAgency(T, text, map = {}) {
     const rs = T.scope.map(r => {
       const sub = cmtKey(r.sub || r.name), grp = cmtKey(String(r.grp).replace(/_\d+$/, '')), names = [...new Set([sub, grp, cmtKey(core(r.grp)), cmtKey(core(r.sub || r.name)), cmtKey(String(r.sub || r.name).replace(/\((ADID|관심사)\)/gi, ''))])].filter(n => n.length > 1);
@@ -1398,15 +1411,58 @@
       return hits >= min ? { l: l.filter(x => out.has(x)), used, miss, groups } : null;
     };
     const rest = (v, used) => { let k = cmtKey(v); for (const w of [...used, '카카오', '네이버', '인스타그램', '인스타', '메타', '디스플레이', '모먼트', '비즈보드', '스마트채널', '홈피드', '카탈로그', '이미지', '동영상', 'adid', '관심사', '거래액확대', '신규고객확대', 'e영업', '기획전', '캠페인', '그룹', '관련', '의견', '코멘트', '전체']) k = k.split(cmtKey(w)).join(''); return k.replace(/\d+/g, ''); };
-    const out = []; let ctx = null, prev = null;
-    for (const raw of String(text || '').split(/\r?\n/)) {
+    // 기획전번호를 아는 줄: 그 번호의 행 가운데 줄에 적힌 지면(타겟) 짝과 모두 맞는 행만. '모먼트(ADID), 비즈보드(E)'처럼 지면마다 타겟이 다를 수 있다
+    const tagOf = r => (r.src === 'e영업' ? 'E' : tgOf(r.grp)), hasTag = (r, t) => (t === 'E' ? r.src === 'e영업' : tgOf(r.grp) === t || (r.media === IG && !tgOf(r.grp)));
+    const pairs = v => {
+      const ig = /인스타|메타|페이스북|fb\/ig/i.test(v), segs = [], first = []; let s = null;
+      for (const [w, tag] of String(v).matchAll(/(ADID|관심사|(?:e|이)\s*영업|(?<![A-Za-z])E(?![A-Za-z가-힣]))|모먼트|디스플레이|비즈보드|스마트채널|스채|홈피드|카카오|네이버|인스타(?:그램)?|카탈로그|이미지|동영상/gi)) {
+        if (tag) { const t = /^adid$/i.test(tag) ? 'ADID' : tag === '관심사' ? tag : 'E'; (s ? s.tg : first).push(t); continue; }
+        const p = facts(ig && !/인스타/.test(w) ? '인스타 ' + w : w), one = [p.media[0], p.product[0]]; if (/^(카탈로그|이미지|동영상)$/.test(w) && !ig) continue;
+        if (ig && !/^(카탈로그|이미지|동영상|인스타.*)$/.test(w)) { const q = facts(w); one[0] = q.media[0]; one[1] = q.product[0]; }
+        if (!s || s.tg.length) segs.push(s = { pl: [], tg: [] });
+        const last = s.pl[s.pl.length - 1]; if (last && last[0] === one[0] && !last[1]) last[1] = one[1]; else s.pl.push(one);      // '카카오 비즈보드'는 지면 하나
+      }
+      if (!segs.length && first.length) segs.push({ pl: [], tg: first }); else for (const x of segs) if (!x.tg.length) x.tg = segs.length === 1 || x !== segs[segs.length - 1] ? first.slice() : [];
+      for (let i = segs.length - 2; i >= 0; i--) if (!segs[i].tg.length) segs[i].tg = segs[i + 1].tg;
+      return segs;
+    };
+    const byNo = (nos, who, up) => {
+      const pool = rs.filter(x => nos.includes(x.r.pno)), sure = new Set(), cand = new Set(), broad = new Set(), why = new Set(); let segs = pairs(who);
+      if (!segs.length) segs = up && up.length ? up : [{ pl: [], tg: [] }]; else if (up && up.length === 1) segs = segs.map(x => ({ pl: x.pl.length ? x.pl : up[0].pl, tg: x.tg.length ? x.tg : up[0].tg }));
+      for (const x of segs) for (const p of x.pl.length ? x.pl : [null]) {
+        const at = p ? pool.filter(q => (!p[0] || q.r.media === p[0]) && (!p[1] || q.r.product === p[1])) : pool, spots = new Set(at.map(q => `${q.r.media}|${q.r.product}`));
+        let l = x.tg.length ? at.filter(q => x.tg.some(t => hasTag(q.r, t))) : at; if (x.tg.length && !x.tg.includes('E') && l.some(q => q.r.src !== 'e영업')) l = l.filter(q => q.r.src !== 'e영업');
+        if (!l.length) { (at.length ? at : pool).forEach(q => cand.add(q)); why.add('지면 · 타겟'); continue; }
+        const wide = (!p || !p[1]) && new Set(l.map(q => `${q.r.media}|${q.r.product}`)).size > 1, mix = !x.tg.length && new Set(l.map(q => tagOf(q.r))).size > 1;
+        if (wide || mix) { l.forEach(q => cand.add(q)); if (wide) broad.add('지면'); if (mix) broad.add('ADID/관심사/E'); continue; }
+        for (const s of spots) { const g = l.filter(q => `${q.r.media}|${q.r.product}` === s); if (!g.length) continue; const t = byTag(g, who), n = t.length > 1 ? byName(t, who).l : t; (n.length ? n : t).forEach(q => sure.add(q)); }      // 같은 지면 · 타겟이 여럿이면 이름으로
+      }
+      return { l: rs.filter(q => sure.has(q)), cand: [...cand].filter(q => !sure.has(q)), broad: [...broad], why: [...why], segs };
+    };
+    const out = [], raws = String(text || '').split(/\r?\n/); let ctx = null, prev = null, pn = null;      // pn = 지금 줄이 속한 기획전 {nos, segs, title}
+    for (let at = 0; at < raws.length; at++) {
+      const raw = raws[at];
       const line = raw.replace(/\t+/g, ' ').trim(), k = cmtKey(line);
-      if (!k || /^(안녕하세요|안녕하십니까|감사합니다|수고하세요|수고하십니다|고맙습니다|확인부탁드립니다|금일의견드립니다)/.test(k) && k.length < 25) continue;
+      if (!k || HELLO.test(k)) continue;
       // 'ACC/골프(ADID) - 단가 부담 …'은 앞쪽이 대상, 뒤쪽이 의견. 앞쪽에서 행을 찾으면 뒤쪽에 나온 이름은 보지 않는다
       const cut = line.replace(/^[-•*·]\s*/, '').split(/\s+[-–—:>]+\s+|:\s+|\s*(?:→|->|=>)\s*/).filter(x => cmtKey(x)), who = cut.length > 1 && !/^(ㄴ|└|↳)$/.test(cut[0]) && (() => { const o = facts(cut[0]), n = cut[0].match(/\d{6,}/g) || []; return byList(rs, cut[0], o, o, 1) || byName(rs, cut[0]).l.length || rs.some(x => x.r.pno && n.includes(x.r.pno)); })() ? cut[0] : line;
       const own = facts(who), sub = /^(ㄴ|└|→|->|=>|↳|>)/.test(line) || /^[ \t]{2,}/.test(raw);
       const f = { ...own }; if (ctx) { if (!own.media.length && !own.product.length) { f.media = ctx.f.media; f.product = ctx.f.product; } else if (!own.product.length && ctx.f.product.length && own.media.every(m => ctx.f.media.includes(m))) f.product = ctx.f.product; if (!own.tg.length) f.tg = ctx.f.tg; if (!own.src.length) f.src = ctx.f.src; }
       const ids = [...line.matchAll(/(?<![\d.,])(\d{1,3})\s*행(?=$|[^가-힣]|[은는이의을도과와에])/g)].map(x => x[1] + '행'), nums = line.match(/\d{6,}/g) || [];
+      // ── 기획전번호로 시작하는 제목과 그 아래 줄
+      const lead = /^[\s\-•*·■□●○▶▷◆◇※#\[({【<]*(1\d{5}|\d{6})(?!\d)[\s_\-.:)\]}】>]*(.*)$/.exec(line), nosIn = nums.filter(n => rs.some(x => x.r.pno === n)), mark = v => /^\s*(ㄴ|└|↳|→|->|=>|>|[-•*·])/.test(v || ''), next = raws.slice(at + 1).find(v => v.trim());
+      if (lead && !ids.length && /^\d{6}$/.test(lead[1]) && !/^2[4-9](0[1-9]|1[0-2])\d\d$/.test(lead[1]) && !own.product.length && !own.media.length && !/\s[-–—:>]+\s/.test(lead[2]) && (mark(next) || !/\s/.test(lead[2].trim())) && (nosIn.length || mark(next))) {
+        pn = { nos: nosIn, lost: nosIn.length ? [] : [lead[1]], segs: pairs(line), title: at, no: lead[1] }; ctx = null; prev = null; continue;
+      }
+      if (/^[■□●○▶▷◆◇【\[]/.test(line) && !nosIn.length) pn = null;
+      if (pn && !nosIn.length && !sub && !mark(raw)) { const n = byName(rs, who), k = cmtKey(who); if (n.l.length && n.used.some(u => u.length > 3 && k.startsWith(u)) && !n.l.some(x => pn.nos.includes(x.r.pno))) pn = null; }      // 번호 없이 다른 행사 이름으로 시작하는 줄
+      if (!ids.length && !nums.some(n => rs.some(x => x.r.gid === n)) && (nosIn.length || pn)) {
+        const cut2 = line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, '').split(/\s+[-–—:>]+\s+|:\s+|\s*(?:→|->|=>)\s*/).filter(x => cmtKey(x)), w = cut2.length > 1 && pairs(cut2[0]).length ? cut2[0] : line, here = nosIn.length ? { nos: nosIn, segs: [], lost: [], title: null } : pn, segs = pairs(w);
+        const g = !segs.length && prev && prev.pn === here ? prev.g : byNo(here.nos, w, here.segs), man = map[line], cand = here.lost.length ? [] : g.cand.map(x => x.r.id); let all = g.l.map(x => x.r.id);
+        if (man) { const on = man.split(','); all = man === '-' ? [] : T.scope.some(r => on.includes(r.id)) ? T.scope.filter(r => on.includes(r.id)).map(r => r.id) : all; }
+        out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide: null, man: !!man, miss: man ? [] : here.lost.map(n => `기획전 ${n}`), cand: man ? [] : cand, why: g.why, broad: man ? [] : g.broad, allow: [...new Set([...all, ...(g.broad.length ? cand : [])])], at, cont: !segs.length && !!prev && prev.pn === here, no: nosIn[0] || (pn && pn.no), title: here.title });
+        prev = { pn: here, g, l: g.l, cand: g.cand, why: g.why, broad: g.broad, vgs: [], no: true }; continue;
+      }
       let l = rs.filter(x => ids.includes(x.r.id) || (x.r.gid && nums.includes(x.r.gid))), used = [], named = l.length > 0, miss = [], groups = l.length ? [] : null;      // groups = 이름마다 찾은 행 (행 번호 · 그룹ID로 찾았으면 따질 것이 없다)
       const strict = n => { l = byTag(fit(n, f), who); groups = [[l, f]]; if (!l.length) { const o = byTag(fit(n, own), who); groups = o.length ? [[o, f, ['지면']]] : [[n, f, ['지면 · 타겟']]]; }  };
       const cand = new Set(), why = new Set(), sureOf = new Set(), broad = new Set(), vgs = [];      // broad = 줄에 적히지 않아 붙이지 못한 것, vgs = 그 묶음들(아래 줄에 표기가 나오면 다시 본다)
@@ -1430,14 +1486,47 @@
           for (const g of up.vgs) place(byTag(fit(g, f), line), f, up.no); l = rs.filter(x => l.includes(x) || sureOf.has(x)); }
       }
       // Claude 가 고른 행도 이 안에서만 받는다: 줄에 적힌 지면 · 타겟과 어긋나지 않고, 찾은 기획전과 같은 행
-      const near = [...l, ...cand], pn = new Set(near.map(x => x.r.pno || x.r.id)), allow = (ids.length ? l : why.has('기획전번호') ? [] : fit(rs, f).filter(x => !near.length || pn.has(x.r.pno || x.r.id))).map(x => x.r.id);
+      const near = [...l, ...cand], evs = new Set(near.map(x => x.r.pno || x.r.id)), allow = (ids.length ? l : why.has('기획전번호') ? [] : fit(rs, f).filter(x => !near.length || evs.has(x.r.pno || x.r.id))).map(x => x.r.id);
       let man = map[line], all = l.map(x => x.r.id);
       if (man) { const on = man.split(','); all = man === '-' ? [] : T.scope.some(r => on.includes(r.id)) ? T.scope.filter(r => on.includes(r.id)).map(r => r.id) : all; }      // 여러 행은 '15행,16행'
       // 그룹 이름 없이 매체 · 상품만 적힌 줄은 그 매체 전체에 대한 의견
       const wide = !all.length && !cand.size && !man && !named && (f.media.length || f.product.length) ? { media: f.media, product: f.product } : null;
-      out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide, man: !!man, miss: man ? [] : miss, cand: man ? [] : [...cand].filter(x => !l.includes(x)).map(x => x.r.id), why: [...why], broad: man ? [] : [...broad], allow }); prev = { l, cand: [...cand], why: [...why], broad: [...broad], vgs, no: nums.some(n => rs.some(x => x.r.pno === n)) || !!(ctx && ctx.no) };
+      out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide, man: !!man, miss: man ? [] : miss, cand: man ? [] : [...cand].filter(x => !l.includes(x)).map(x => x.r.id), why: [...why], broad: man ? [] : [...broad], allow, at, cont: !named && !!prev, no: '', title: null }); prev = { l, cand: [...cand], why: [...why], broad: [...broad], vgs, no: nums.some(n => rs.some(x => x.r.pno === n)) || !!(ctx && ctx.no) };
     }
     return out;
+  }
+  // 코멘트 앞에 붙일 '기획전번호_기획전명': 네이버 · 카카오의 하위캠페인명 → 다른 행의 이름
+  const evOf = (T, no) => { const l = T.scope.filter(r => r.pno === no), r = l.find(x => x.sub && x.media !== IG) || l.find(x => x.sub) || l[0]; return r ? `${no ? no + '_' : ''}${(r.sub || r.name).replace(/_(이미지|동영상|카탈로그)$/, '').replace(/^M인스타그램_/, '')}` : no; };
+  const spot = (m, p) => (p === '디스플레이' ? '모먼트' : m === IG ? `인스타그램 ${p}`.trim() : p || m);
+  // 대행사에 그대로 붙여넣는 회신. cm = answerAgency 의 줄 목록(원문 줄 번호 at), st = 담당자가 고친 회신(a번호)과 보류한 제안
+  function agencyReply(T, text, cm, ans, st = {}) {
+    const raws = String(text || '').split(/\r?\n/), sec = new Map(), by = new Map(T.scope.map(r => [r.id, r])), rest = [], lines = v => String(v || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).map(x => '> ' + x.replace(/^>\s*/, ''));
+    const say = a => { const s = st['a' + a.i]; return s && s.reply != null ? s.reply : a.reply; }, open = (k, title) => { if (!sec.has(k)) sec.set(k, { title, body: [] }); return sec.get(k); };
+    const titles = new Set(cm.map(c => c.title).filter(x => x != null)), lastOf = new Map(); let empty = 0;
+    // 답은 그 답이 가리키는 마지막 줄 뒤에. 이어지는 줄(답이 따로 없는)까지 원문을 먼저 넣는다
+    cm.forEach((c, i) => { let j = i; while (cm[j + 1] && cm[j + 1].cont && !(cm[j + 1].ans || []).length) j++; for (const a of c.ans || []) lastOf.set(a, Math.max(j, lastOf.get(a) || 0)); });
+    let from = 0;
+    cm.forEach((c, i) => {
+      const pnos = [...new Set(c.ids.map(id => by.get(id)).filter(Boolean).map(r => r.pno || r.sub))], no = c.no || (pnos.length === 1 ? pnos[0] : ''), s = open(no || '', c.title != null ? raws[c.title].trimEnd() : no ? (/^\d+$/.test(no) ? evOf(T, no) : no.replace(/^M인스타그램_/, '')) : '');
+      for (let k = from; k < c.at; k++) if (raws[k].trim() && !titles.has(k) && !HELLO.test(cmtKey(raws[k]))) s.body.push(raws[k]);      // 지면만 적힌 제목 줄도 원문 그대로
+      s.body.push(raws[c.at]); from = c.at + 1;
+      for (const [a, j] of lastOf) if (j === i) s.body.push(...lines(say(a)));
+      if (!(c.ans || []).length && !c.cont) empty++;
+    });
+    if (cm.length) { const s = [...sec.values()].pop(); for (let k = from; k < raws.length; k++) if (raws[k].trim() && !HELLO.test(cmtKey(raws[k]))) s.body.push(raws[k]); }
+    // 추가 요청: 대행사가 할 일이 있는 제안만. 같은 기획전의 회신에 이미 있는 말은 뺀다
+    const gram = v => { const k = cmtKey(v), o = new Set(); for (let i = 0; i < k.length - 1; i++) o.add(k.slice(i, i + 2)); return o; }, said = [...lastOf].flatMap(([a, j]) => String(say(a)).split(/\r?\n/).map(t => [cm[j].no || (by.get(cm[j].ids[0]) || {}).pno || '', gram(t)]));
+    const near = (a, b) => a.size && b.size && [...a].filter(x => b.has(x)).length / Math.min(a.size, b.size) >= 0.6, add = new Map();
+    for (const x of ans ? ans.ideas : []) {
+      if (!x.todo || (st['i' + x.i] || {}).s === 'hold') continue;
+      const r = by.get(x.id), no = x.pno || '', key = no || (r ? r.sub || r.name : ''), g = gram(x.todo); if (said.some(([n, q]) => n === no && near(g, q))) continue;
+      const tag = r ? tgOf(r.grp) && r.src !== 'e영업' ? tgOf(r.grp) : r.src === 'e영업' ? 'E' : '' : x.src === 'e영업' ? 'E' : tgOf(x.title) || tgOf(x.todo), place = x.product || x.media ? spot(x.media, x.product) : '';
+      if (!add.has(key)) add.set(key, { title: no ? (sec.get(no) || {}).title || evOf(T, no) : key.replace(/^M인스타그램_/, ''), body: new Map() });
+      const b = add.get(key).body, h = place ? `ㄴ ${place}${tag ? `(${tag})` : ''}` : ''; if (!b.has(h)) b.set(h, []); for (const t of lines(x.todo)) if (!b.get(h).includes(t)) b.get(h).push(t);
+    }
+    const order = [...sec.keys()], keys = [...add.keys()].sort((a, b) => (order.includes(a) ? order.indexOf(a) : 1e6) - (order.includes(b) ? order.indexOf(b) : 1e6));
+    const A1 = [...sec.values()].map(s => [s.title, ...s.body].filter(Boolean).join('\n')), A2 = keys.map(k => { const s = add.get(k); return [s.title, ...[...s.body].flatMap(([h, l]) => [h, ...l])].filter(Boolean).join('\n'); });
+    return { text: [...(A1.length ? ['[코멘트 회신]', ...A1] : []), ...(A2.length ? ['[추가 요청]', ...A2] : [])].join('\n\n'), empty, asks: A2.length };
   }
   // Claude 가 답에서 고른 행으로 바꾼다 (사람이 고친 줄은 그대로). same = 답을 받은 뒤 코멘트가 바뀌지 않았는지
   function answerAgency(cm, list, same) {
@@ -1481,7 +1570,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);

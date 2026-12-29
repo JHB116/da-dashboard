@@ -2085,7 +2085,7 @@ function adMode(day = adApply()) {
   const m = AD.mode || {}, t = adTarget('포탈', day), t2 = adTarget('SNS', day);      // 목표 ROAS 는 DA 전체 순결제(droas). 비어 있으면 월 목표를 쓴다. 예전에 포탈 · 인스타 따로 넣은 값은 뜻이 달라 쓰지 않는다
   return { mode: m.v === 'eff' ? 'eff' : 'budget', target: t, targetSns: t2, goal: { nroas: m.droas || null, jcpa: m.jcpa || AJ.DEF.jcpa } };
 }
-const adPrinciples = () => ((AD.principles && AD.principles.text) || AJ.PRINCIPLES).split('\n').filter(l => !/3일은 그대로 두고|숫자로 단정하지|첫구매CPA\(45만원/.test(l)).join('\n');      // 예전에 저장된 원칙에서도 뺀다
+const adPrinciples = () => ((AD.principles && AD.principles.text) || AJ.PRINCIPLES).split('\n').filter(l => !/3일은 그대로 두고|숫자로 단정하지|첫구매CPA\(45만원|현재 설정의 2배까지|일괄 2배로 늘리지/.test(l)).join('\n');      // 예전에 저장된 원칙에서도 뺀다
 function copyText(txt, msg) {
   const fallback = () => { const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* 아래에서 알림 */ } ta.remove(); toast(ok ? msg : '복사하지 못했습니다. 아래 원문을 펼쳐 직접 복사해 주세요'); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(() => toast(msg), fallback); else fallback();
@@ -2228,24 +2228,30 @@ function adClaude(d) {
     <div class="bar2"><button class="btn pri" data-ad="copy">요약 복사</button><span class="hint">복사에 시트의 체크용 열과 담당자 이름은 들어가지 않습니다</span></div>
     <details><summary>복사할 요약 원문 보기</summary><textarea id="adPr" rows="14" readonly>${esc(adPrompt())}</textarea></details>
     <label class="ad-l" for="adAns" style="margin-top:8px">Claude의 답 붙여넣기</label><textarea id="adAns" rows="4" placeholder="답 전체를 붙여넣으면 바로 읽습니다. 따로 누를 버튼은 없습니다">${esc(d.answer || '')}</textarea>
-    ${adAnsErr ? `<p class="neg" style="margin:8px 0 0"><b>답을 읽지 못했습니다.</b> ${esc(adAnsErr)}</p>` : ''}${adAns ? `<div class="bar2" style="margin:8px 0 0"><b>답을 읽었습니다 · 금액 바꾸기 ${[...adAns.rows.values()].filter(x => x.action !== '유지').length}건 · 유지 ${[...adAns.rows.values()].filter(x => x.action === '유지').length}건 · 새로 해볼 것 ${adAns.ideas.length}건</b><button class="btn pri" data-ad="goplan">조정안 보기</button></div><p class="hint">제안 금액이 조정 금액 칸에 들어갔습니다. 필요한 것만 고친 뒤 맨 아래에서 일예산 열을 복사합니다</p><p style="margin:8px 0 0">${esc(adAns.summary)}</p>${adAns.warn.map(x => `<p class="neg" style="margin:2px 0">${esc(x)}</p>`).join('')}${adAns.lost.length ? `<div class="bar2"><button class="btn" data-ad="asklost">빠진 ${adAns.lost.length}개 그룹 묻는 글 복사</button><span class="hint">같은 Claude 대화에 붙여넣고, 받은 답을 위 칸에 붙여넣으면 지금 답에 더해집니다</span></div>` : ''}${adAns.agency.length ? `<div style="margin-top:10px"><span class="ad-l">대행사 코멘트에 대한 답변</span>${adAns.agency.map(x => `<p style="margin:4px 0">${x.verdict ? `<b>${esc(x.verdict)}</b> · ` : ''}${esc(x.comment)}<br><span class="hint">${esc(x.reply)}</span></p>`).join('')}<button class="btn" data-ad="reply">답변 복사</button></div>` : d.agency ? '<p class="hint">대행사 코멘트에 대한 답변이 없습니다. 코멘트를 넣은 뒤 요약을 다시 복사해 물어보세요.</p>' : ''}` : ''}</div></section>`;
+    ${adAnsErr ? `<p class="neg" style="margin:8px 0 0"><b>답을 읽지 못했습니다.</b> ${esc(adAnsErr)}</p>` : ''}${adAns ? `<div class="bar2" style="margin:8px 0 0"><b>답을 읽었습니다 · 금액 바꾸기 ${[...adAns.rows.values()].filter(x => x.action !== '유지').length}건 · 유지 ${[...adAns.rows.values()].filter(x => x.action === '유지').length}건 · 새로 해볼 것 ${adAns.ideas.length}건</b><button class="btn pri" data-ad="goplan">조정안 보기</button></div><p class="hint">제안 금액이 조정 금액 칸에 들어갔습니다. 필요한 것만 고친 뒤 맨 아래에서 일예산 열을 복사합니다</p><p style="margin:8px 0 0">${esc(adAns.summary)}</p>${adAns.warn.map(x => `<p class="neg" style="margin:2px 0">${esc(x)}</p>`).join('')}${adAns.lost.length ? `<div class="bar2"><button class="btn" data-ad="asklost">빠진 ${adAns.lost.length}개 그룹 묻는 글 복사</button><span class="hint">같은 Claude 대화에 붙여넣고, 받은 답을 위 칸에 붙여넣으면 지금 답에 더해집니다</span></div>` : ''}${adAns.agency.length ? `<p class="hint" style="margin:8px 0 0">대행사 회신 ${adAns.agency.length}건은 조정안의 '대행사 코멘트'에서 고치고 복사합니다</p>` : d.agency ? '<p class="hint">대행사 코멘트에 대한 답변이 없습니다. 코멘트를 넣은 뒤 요약을 다시 복사해 물어보세요.</p>' : ''}` : ''}</div></section>`;
 }
 function adBtns(id, s) { return `<div class="seg" role="group"><button data-ad-st="${id}" data-v="ok" aria-pressed="${s === 'ok'}">승인</button><button data-ad-st="${id}" data-v="hold" aria-pressed="${s === 'hold'}">보류</button></div>`; }
 // 대행사 코멘트 → 행. 글자로 찾은 것(바로) + Claude 답의 ids(판단 · 답변)
 const adExp = new Set();      // 일자별로 펼친 행
-const adCmtAll = T => { const d = adDay(); return AJ.answerAgency(AJ.matchAgency(T, d.agency || '', d.agMap || {}), adAns ? adAns.agency : [], d.agAt === (d.agency || '')); };
+// 답에는 코멘트 원문이 없고 줄 번호만 있다 → 답을 받을 때의 코멘트에서 그 줄을 찾아 둔다 (그 뒤 코멘트를 고쳐도 글로 다시 맞춘다)
+const adCmtAll = T => { const d = adDay(), same = d.agAt === (d.agency || ''), was = adAns && adAns.agency.length ? AJ.matchAgency(T, d.agAt || '') : []; return AJ.answerAgency(AJ.matchAgency(T, d.agency || '', d.agMap || {}), adAns ? adAns.agency.map(a => (a.comment ? a : { ...a, comment: a.lines.map(n => (was[n - 1] || {}).text).filter(Boolean).join(' ') })) : [], same); };
+const adSay = a => { const s = (adDay().st || {})['a' + a.i]; return s && s.reply != null ? s.reply : a.reply; };      // 담당자가 고친 회신이 먼저
+const adReplyOut = T => { const d = adDay(); return AJ.agencyReply(T, d.agency || '', adCmtAll(T).list, adAns, d.st || {}); };
+const adHasReply = () => !!adAns && (adAns.agency.length > 0 || adAns.ideas.some(x => x.todo));
 const adCmts = T => adCmtAll(T).list;
 function adCmtCell(r, cm, left) {      // left = 어느 줄에 대한 답인지 모르는 Claude 답
   const l = cm.filter(x => x.ids.includes(r.id)), a = [...new Set(l.flatMap(x => x.ans)), ...left.filter(x => x.ids.includes(r.id))];
-  return `<td class="wr">${l.map(x => `<div>${esc(x.text)}</div>`).join('')}${a.map(x => `<div>${left.includes(x) ? `${esc(x.comment)}<br>` : ''}${x.verdict ? `<b>${esc(x.verdict)}</b> ` : ''}<span class="hint">${esc(x.reply)}</span></div>`).join('')}</td>`;
+  return `<td class="wr">${l.map(x => `<div>${esc(x.text)}</div>`).join('')}${a.map(x => `<div>${left.includes(x) ? `${esc(x.comment)}<br>` : ''}${x.verdict ? `<b>${esc(x.verdict)}</b> ` : ''}<span class="hint" style="white-space:pre-line">${esc(adSay(x))}</span></div>`).join('')}</td>`;
 }
 // 줄마다 어느 행에 붙었는지 보고 고치는 칸
 function adCmtList(T, cm) {
-  if (!cm.length) return '';
+  const copy = adHasReply() ? '<div class="bar2"><button class="btn" data-ad="reply">대행사 회신 복사</button><span class="hint">코멘트 원문과 회신, 새로 해볼 것의 할 일을 함께 복사합니다. 회신은 아래 대행사 코멘트에서 고칠 수 있습니다</span></div>' : '';
+  if (!cm.length) return copy;
+  const shown = new Set(), rp = x => (x.ans || []).filter(a => !shown.has(a) && shown.add(a)).map(a => `<label class="hint" style="display:block;margin:6px 0 0">회신${a.verdict ? ` · ${esc(a.verdict)}` : ''}<textarea rows="${Math.max(1, adSay(a).split('\n').length)}" data-ad-rp="a${a.i}" style="margin-top:2px">${esc(adSay(a))}</textarea></label>`).join('');
   const no = cm.filter(x => !x.claude && !x.man && (x.cand.length || (!x.ids.length && !x.wide))).length, by = new Map(T.scope.map(r => [r.id, r])), nm = r => `${r.id} ${esc(r.product)} · ${esc(r.name || r.grp)} · ${esc(r.grp)}`;
   // 한 줄을 여러 행에 붙일 수 있다: 붙은 행은 ×로 떼고, 목록에서 골라 더한다
   const pick = (x, i) => `<div class="bar2" style="margin:4px 0 0">${x.ids.map(id => `<button class="btn" data-ad-agx="${i}" data-id="${id}" aria-label="${id} 떼기">${nm(by.get(id))} ×</button>`).join('')}${!x.ids.length && !x.cand.length ? `<span class="hint">${x.claude && !x.wide ? 'Claude: 특정 행에 대한 의견이 아님' : x.wide ? `${esc(x.wide.product.join(', ') || x.wide.media.join(', '))} 전체 의견으로 표 위에 표시` : x.man ? '붙이지 않음' : '행을 찾지 못함'}</span>` : ''}${x.claude && x.ids.length ? '<span class="hint">Claude가 고른 행</span>' : ''}${x.broad && x.broad.length ? `<span class="hint">${esc(x.broad.join(' · '))} 표기가 없어 붙이지 않았습니다. 맞는 행을 누르세요</span>` : ''}${x.cand.length ? `${x.why.length ? `<span class="neg">${esc(x.why.join(' · '))}이 달라 붙이지 않았습니다. 맞는 행이 있으면 누르세요</span>` : ''}${x.cand.map(id => `<button class="btn" data-ad-agx="${i}" data-add="${id}">+ ${nm(by.get(id))}</button>`).join('')}` : ''}${x.miss.length ? `<span class="neg">시트에서 못 찾음: ${esc(x.miss.join(', '))}</span>` : ''}<select data-ad-ag="${i}" aria-label="코멘트를 붙일 행 추가" style="max-width:200px"><option value="">+ 행 추가</option>${T.scope.filter(r => !x.ids.includes(r.id)).map(r => `<option value="${r.id}">${nm(r)} · ${esc(r.src)}</option>`).join('')}</select>${x.man ? `<button class="lnk" data-ad-agx="${i}" data-id="">자동으로 되돌리기</button>` : ''}</div>`;
-  return `<details${no || cm.some(x => x.miss.length) ? ' open' : ''}><summary>대행사 코멘트 ${cm.length}줄 중 ${cm.filter(x => x.ids.length).length}줄을 행에 붙임${cm.some(x => x.wide) ? ` · 매체 전체 의견 ${cm.filter(x => x.wide).length}줄` : ''}${no ? ` · <span class="neg">확인이 필요한 ${no}줄</span>` : ''}</summary><ul class="card ad-al">${cm.map((x, i) => `<li>${esc(x.text)}${pick(x, i)}</li>`).join('')}</ul></details>`;
+  return `${copy}<details${no || cm.some(x => x.miss.length) ? ' open' : ''}><summary>대행사 코멘트 ${cm.length}줄 중 ${cm.filter(x => x.ids.length).length}줄을 행에 붙임${cm.some(x => x.wide) ? ` · 매체 전체 의견 ${cm.filter(x => x.wide).length}줄` : ''}${no ? ` · <span class="neg">확인이 필요한 ${no}줄</span>` : ''}</summary><ul class="card ad-al">${cm.map((x, i) => `<li>${esc(x.text)}${pick(x, i)}${rp(x)}</li>`).join('')}</ul></details>`;
 }
 function adTable(T, st) {
   const hist = new Map(); for (const x of AJ.history(T, 200)) if (x.status === 'ok' && x.now && !hist.has(x.now) && T.apply - C.dnum(x.date) <= 7) hist.set(x.now, x);
@@ -2261,11 +2267,11 @@ function adTable(T, st) {
   const HEAD = [['now', '지금', '시트에 적힌 금액'], ['ref', '참고안', '단순 규칙으로 낸 비교용 금액'], ['ai', 'Claude 제안', 'Claude 답의 금액'], ['set', '조정 금액', '실제로 복사되는 금액. 하루 평균을 고치면 요일 효율에 따라 날짜별로 다시 나누고, 날짜 칸을 고치면 그날만 바뀌고 나머지는 그대로 굳습니다. 여러 칸을 끌어 고른 뒤 Ctrl+C · Ctrl+V 하면 고른 칸만 바뀝니다']];
   // 이번 주 예상 ROAS 두 칸과 당일 실적 네 칸. rs = 그 줄의 시트 행
   const today = (rs, one) => {      // one = 당일 하루만 (펼친 줄)
-    const l = T.now ? rs.map(r => AJ.todayOf(T, r)).filter(Boolean) : [], cost = l.reduce((a, x) => a + x.cost, 0), live = rs.filter(r => r.now), now = c => (hasT(c) && live.length ? adWon(live.reduce((a, r) => a + r.now[c], 0)) : '–'), w = one ? (cost > 0 ? { cost, trev: l.reduce((a, x) => a + x.trev, 0) } : null) : AJ.weekRoas(T, rs);
+    const l = T.now ? rs.map(r => AJ.todayOf(T, r)).filter(Boolean) : [], cost = l.reduce((a, x) => a + x.cost, 0), live = rs.filter(r => r.now), none = T.now && rs.length > 0 && rs.every(r => r.noNow), now = c => (hasT(c) && live.length ? adWon(live.reduce((a, r) => a + r.now[c], 0)) : '–'), w = one ? (cost > 0 ? { cost, trev: l.reduce((a, x) => a + x.trev, 0) } : null) : AJ.weekRoas(T, rs);
     const way = T.now ? { real: '당일 실적의 광고비', hour: `오늘 세팅 ${adWon(l.reduce((a, x) => a + x.set, 0))} × ${T.now.hour}/24` } : {}, how = [...new Set(l.map(x => way[x.how]))].join(' · ');
     if (one && w) { w.roas = w.trev / w.cost * 100; w.net = w.roas * AJ.NET; }
     const tip = w ? `${one ? '당일' : '이번 주'} 총결제거래액 ${adWon(w.trev)} ÷ 광고비 ${adWon(w.cost)}${one ? '' : T.now ? ' (당일 실적 포함)' : ' (당일 실적 없음)'}` : '';
-    return `<td class="bl" title="${tip}">${w ? adPct(w.roas) : '–'}</td><td class="hot" title="${tip} × 순결제 비중 ${Math.round(AJ.NET * 100)}%"><b>${w ? adPct(w.net) : '–'}</b></td><td class="bl" title="${how}">${cost > 0 ? adWon(cost) : '–'}</td><td>${now('tpay')}</td><td>${live.length ? adWon(live.reduce((a, r) => a + r.now.trev, 0)) : '–'}</td><td>${now('fp')}</td>`;
+    return `<td class="bl" title="${tip}">${w ? adPct(w.roas) : '–'}</td><td class="hot" title="${tip} × 순결제 비중 ${Math.round(AJ.NET * 100)}%"><b>${w ? adPct(w.net) : '–'}</b></td><td class="bl" title="${how}">${cost > 0 ? adWon(cost) : '–'}</td><td>${now('tpay')}</td><td>${live.length ? adWon(live.reduce((a, r) => a + r.now.trev, 0)) : none ? '<span class="hint">당일 실적 없음</span>' : '–'}</td><td>${now('fp')}</td>`;
   };
   const burnT = rs => (rs.length > 1 ? `<td>${adWon(AJ.sums(T, [...new Set(rs.flatMap(r => r.idx))], 'd1').cost)}</td>` : rs.map(r => `<td>${adWon(r.t1.cost)}<span class="sub">${r.burnX ? '판단 제외' : r.burn == null ? '–' : adPct(r.burn)}${r.mates ? ' (합친 기준)' : ''}</span></td>`).join(''));
   const cells = (idx, rs, sum) => { const z = idx.length ? AJ.sums(T, idx, k) : null; return ms.map((m, i) => `<td${i ? '' : ' class="bl"'}>${z ? C.fmt(m, m.f(z), 'sum', true) : '–'}</td>${m.k === 'imp' ? (sum ? burnT([...rs, ...(rs.length === 1 ? rs : [])]) : burnT(rs)) : ''}`).join(''); };
@@ -2307,7 +2313,7 @@ const adTg = r => `<td class="tg">${r.tgt ? `${esc(r.tgt.text)}<span class="sub"
 function adIdeas(T, st) {
   if (!adAns) return '';
   return `<section><div class="sec-h"><h2>새로 해볼 것</h2><span class="desc">지면 켜기 · 타겟 · 소재 · 입찰 제안</span></div>${adAns.ideas.length ? `<div class="ad-cards">${adAns.ideas.map(x => { const id = 'i' + x.i, s = st[id] || {}, v = s.v != null ? s.v : x.budget;
-    return `<div class="card"><h3>${esc(x.title || x.type)}</h3><p class="hint">${esc([x.type, x.id, x.media && `${x.media} ${x.product}`, x.src, x.pno].filter(Boolean).join(' · '))}</p><p>${esc(x.reason)}</p>${x.effect ? `<p class="hint">기대 효과: ${esc(x.effect)}${x.conf ? ` · 확신 ${esc(x.conf)}` : ''}</p>` : ''}${x.todo ? `<p>할 일: ${esc(x.todo)}</p>` : ''}${adEv(x.ev)}
+    return `<div class="card"><h3>${esc(x.title || x.type)}</h3><p class="hint">${esc([x.type, x.id, x.media && `${x.media} ${x.product}`, x.src, x.pno].filter(Boolean).join(' · '))}</p><p>${esc(x.reason)}</p>${x.effect ? `<p class="hint">기대 효과: ${esc(x.effect)}${x.conf ? ` · 확신 ${esc(x.conf)}` : ''}</p>` : ''}${x.todo ? `<p style="white-space:pre-line">대행사 요청: ${esc(x.todo)}</p>` : ''}${adEv(x.ev)}
       <div class="bar2">${x.budget && !x.id ? `<span class="field">일예산 <input type="text" class="won" data-ad-v="${id}" value="${AJ.won(v)}"></span>` : ''}${adBtns(id, s.s)}</div></div>`; }).join('')}</div>` : '<div class="card pad">이번 답에는 없습니다.</div>'}</section>`;
 }
 // 막은 이유를 무시한 것은 그 적용일에만 기억한다. 금액이 달라져도 같은 이유로 보되 지금 금액은 계속 보여 준다
@@ -2325,7 +2331,7 @@ function adExport(T, d) {
   return `<section><div class="sec-h"><h2>반영하기</h2><span class="desc">매체 어드민에는 직접 입력합니다</span></div><div class="card pad${bad ? ' warn' : ''}">
     ${bad ? `<p style="margin:0 0 4px"><b>아래 ${left}건 때문에 복사와 저장을 막아 두었습니다</b></p>` : ''}${ck.errors.map((x, i) => isSkip(x) && !ck.soft.has(i) ? `<p style="margin:4px 0"><b>무시함</b> ${esc(x)} <button class="lnk" data-ad-skip="${i}">무시 취소</button></p>` : `<p class="neg" style="margin:4px 0">${esc(x)}${ck.errFit[i] ? ` <button class="btn" data-ad-fit="${esc(ck.errFit[i])}">${T.limits.some(p => p.key === ck.errFit[i]) ? '예산에' : '총예산에'} 맞춰 줄이기</button>` : ''}${ck.soft.has(i) ? '' : ` <button class="btn" data-ad-skip="${i}">무시하기</button>`}</p>`).join('')}${adFitNote && adFitNote.day === adApply() ? `<p style="margin:4px 0"><b>${esc(adFitNote.name)} 맞추기</b> ${adFitNote.did.length ? `${adFitNote.did.length}행의 하루 조정 금액을 바꿨습니다` : '바뀐 행이 없습니다'}${adFitNote.did.map(x => ` · <button class="lnk" data-ad-goto="${x.id}" title="조정안의 이 행으로">${x.id}</button> ${x.a} → <b>${x.b}</b>`).join('')}${adFitNote.why ? ` <span class="neg">${esc(adFitNote.why)}</span>` : ''}</p>` : ''}${ck.warns.map(x => `<p style="margin:2px 0">${esc(x)}</p>`).join('')}
     ${adPeriodSum(T, ck)}
-    <div class="bar2"><button class="btn pri" data-ad="col"${bad ? ' disabled' : ''}>${AJ.spanName(T)} 일예산 열 복사</button>${T.to < T.end ? `<button class="btn" data-ad="cols"${bad ? ' disabled' : ''}>${AJ.md(T.apply)}~${AJ.md(T.end)} 열 복사</button>` : ''}${add ? `<button class="btn" data-ad="add"${bad ? ' disabled' : ''}>새 행 복사</button>` : ''}<button class="btn" data-ad="log"${bad ? ' disabled' : ''}>조정 이력에 저장</button></div>
+    <div class="bar2"><button class="btn pri" data-ad="col"${bad ? ' disabled' : ''}>${AJ.spanName(T)} 일예산 열 복사</button>${T.to < T.end ? `<button class="btn" data-ad="cols"${bad ? ' disabled' : ''}>${AJ.md(T.apply)}~${AJ.md(T.end)} 열 복사</button>` : ''}${add ? `<button class="btn" data-ad="add"${bad ? ' disabled' : ''}>새 행 복사</button>` : ''}${adHasReply() ? '<button class="btn" data-ad="reply">대행사 회신 복사</button>' : ''}<button class="btn" data-ad="log"${bad ? ' disabled' : ''}>조정 이력에 저장</button></div>
     <div class="bar2"><button class="btn" data-ad="csv"${bad ? ' disabled' : ''}>예산시트 양식 CSV 받기</button><span class="field">하루씩 열 복사</span>${T.sheet.days.filter(n => n >= T.apply && n <= T.to).map(n => `<button class="btn" data-ad-day="${n}"${bad ? ' disabled' : ''}>${AJ.md(n)}</button>`).join('')}</div>
     <p class="hint">${bad ? '버튼 위의 빨간 줄을 고치면 바로 복사할 수 있습니다. 맞춰 줄이기를 누르면 조정 금액이 줄인 금액으로 바뀌고, 무시하기를 누르면 지금 금액 그대로 복사할 수 있습니다.' : '일예산 열은 예산시트의 첫 데이터 행에 맞춰 붙이면 됩니다. 예산을 넘는다는 빨간 줄은 경고이고 복사를 막지 않습니다. 총액이 정해진 행은 남은 날 금액도 함께 바뀌니 여러 날 열을 복사하세요.'}${d.log ? ` 이력에 ${d.log.length}건 저장됨.` : ' 이력에 저장하면 다음 요약에 결과가 함께 들어갑니다.'}</p></div></section>`;
 }
@@ -2377,12 +2383,13 @@ document.addEventListener('click', async e => {
     case 'goplan': document.getElementById('adPlan').scrollIntoView({ behavior: 'smooth' }); return;
     case 'asklost': await adAsked(); copyText(AJ.askLost(adT, adAns.lost), '빠진 그룹을 묻는 글을 복사했습니다. 같은 Claude 대화에 붙여넣으세요'); return;
     case 'xall': if (adExp.size) adExp.clear(); else for (const r of adT.scope) adExp.add(r.key); render(true); return;
-    case 'clear': await adSet({ st: {} }); render(true); return;
+    case 'clear': await adSet({ st: Object.fromEntries(Object.entries(st).filter(([k]) => /^a\d+$/.test(k))) });      // 고친 회신은 남긴다
+      render(true); return;
     case 'today': S.adApply = ''; adPaste = false; render(true); return;
     case 'nextm': { const k = C.iso(adT.nextM), d = adDay(); if (!(AD.days[k] || {}).sheet) await adSet({ sheet: d.sheet, tab: d.tab, got: d.got }, k); S.adApply = k; adPaste = false; render(true); window.scrollTo(0, 0); return; }
     case 'col': case 'cols': copyText(AJ.sheetColumn(adT, adCk, ds.ad === 'cols'), `일예산 ${adT.sheet.lines}행을 복사했습니다. 시트의 ${AJ.md(adT.apply)} 세팅 열 첫 데이터 행에 붙여넣으세요`); return;
     case 'add': copyText(AJ.newRows(adT, adCk), '새로 추가할 행을 복사했습니다'); return;
-    case 'reply': copyText(adAns.agency.map(x => `- ${x.comment}\n  → ${x.verdict ? `[${x.verdict}] ` : ''}${x.reply}`).join('\n'), '대행사 답변을 복사했습니다'); return;
+    case 'reply': { const o = adReplyOut(adT); copyText(o.text, `대행사 회신을 복사했습니다${o.empty ? `. 회신이 없는 코멘트 ${o.empty}줄은 원문만 넣었습니다` : ''}`); return; }
     case 'log': await adSet({ log: AJ.logItems(adT, adAns, st, adCk) }); toast('조정 이력에 저장했습니다'); render(true); return;
   }
 });
@@ -2393,6 +2400,7 @@ document.addEventListener('change', async e => {
   else if (t.id === 'adTo') { await adSet({ to: t.value || '' }); render(true); }
   else if (ds.adm) { const v = parseFloat(t.value.replace(/[,%원\s]/g, '')); AD.mode = { ...(AD.mode || {}), [ds.adm]: v > 0 ? v : null, ts: Date.now() }; await adSave(); adLater(); }
   else if (t.id === 'adAgency') { await adSet({ agency: t.value }); adLater(); }
+  else if (ds.adRp) { await adSet({ st: { ...(adDay().st || {}), [ds.adRp]: { reply: t.value.trim() } } }); render(true); }
   else if (ds.adAg != null) { const x = adCmts(adT)[+ds.adAg], m = { ...(adDay().agMap || {}) }; if (x && t.value) { m[x.key] = [...x.ids, t.value].join(','); await adSet({ agMap: m }); render(true); } }
   else if (t.id === 'adMemo') { await adSet({ [t.id === 'adMemo' ? 'memo' : 'agency']: t.value }); const x = $id('adPr'); if (x) x.value = adPrompt(); }
   else if (t.id === 'adSheet') adSheetIn(t.value);
