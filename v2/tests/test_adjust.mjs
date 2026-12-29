@@ -712,3 +712,10 @@ test('실제 목표예산: 예산 우선일 때 넣은 금액이 월 목표로 �
   assert.doesNotMatch(A.prompt(T) + A.prompt(E), /2배/); assert.doesNotMatch(A.prompt(E), /합계를 한도에 맞추는 것이 먼저다/);
   const v = A.rebalance(T, null, {}, '전체'), st = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, { s: 'ok', v: x }])); assert.ok(Math.abs(A.check(T, null, st).pools.전체.done - 500000) <= 1000);
 });
+test('목표 순결제 ROAS: 최근 28일 비율로 총결제로 바꿔 비교하고 직접 넣은 것만 요약에 적는다', () => {
+  const w = F.raw(); w.f.trev = w.f.nrev.map(v => v * 1.5); const mk = goal => build({ ...MONTH, mode: 'eff', X: A.indexRaw(C.prepare(w)), goal }), T = mk({ nroas: 600, SNS: { nroas: 200 } });
+  assert.ok(Math.abs(T.goal.roas - 900) < 1e-6 && Math.abs(T.goal.SNS.roas - 300) < 1e-6 && Math.abs(A.project(T, r => r.cur).find(x => x.grp === '포탈' && x.k === 'roas').goal - 900) < 1e-6);
+  assert.match(A.prompt(T), /포탈 순결제 ROAS 600%\(.*총결제 900%\), 인스타그램 순결제 ROAS 200%/);
+  const N = mk({}); assert.ok(Math.abs(N.goal.nroas - 500) < 1e-6 && !N.goal.set); assert.doesNotMatch(A.prompt(N), /담당자가 정한 목표/);
+  const O = mk({ roas: 900 }); assert.ok(Math.abs(O.goal.nroas - 600) < 1e-6 && O.goal.set);
+});

@@ -643,7 +643,7 @@
     // 예산 우선이면 담당자가 정한 하루 목표예산(opt.own)이 월 목표로 계산한 금액(calc)을 대신한다
     for (const p of limits) if (p.groups) { p.calc = p.avail; p.own = opt.mode !== 'eff' && opt.own > 0; if (p.own) p.avail = Math.round(opt.own); }
     for (const m of MEDIA) if (!limits.some(x => x.media.includes(m))) limits.push({ key: m, media: [m], avail: null, cur: pools[m].cur });
-    const T = { W, limits, limitOf: m => limits.find(x => x.media.includes(m)), mode: opt.mode === 'eff' ? 'eff' : 'budget', months, month: months.포탈, igUsed, tgtN, goal: goalOf(opt, months), toTotal, sheet, X, P, rows, scope, avg, caps: [...caps.values()], pools, mon, end, apply, to, nextM: mEnd < end ? mEnd + 1 : null, span: to - apply + 1, D, F, now, nowErr, remain, y, lastN, gap, chs, logs: opt.logs || [] };
+    const T = { W, limits, limitOf: m => limits.find(x => x.media.includes(m)), mode: opt.mode === 'eff' ? 'eff' : 'budget', months, month: months.포탈, igUsed, tgtN, goal: goalOf(opt, months, toTotal), toTotal, sheet, X, P, rows, scope, avg, caps: [...caps.values()], pools, mon, end, apply, to, nextM: mEnd < end ? mEnd + 1 : null, span: to - apply + 1, D, F, now, nowErr, remain, y, lastN, gap, chs, logs: opt.logs || [] };
     for (const r of scope) r.judge = judge(T, r);
     reference(T);
     T.linked = linkReport(T); T.alerts = alerts(T);
@@ -651,9 +651,11 @@
   }
 
   // 직접 적은 목표 ROAS(총결제)가 없으면 월 목표의 거래액을 총결제로 환산한 값 ÷ 광고비
-  function goalOf(opt, months) {
+  // 목표 ROAS 는 순결제(nroas)로 받아 최근 28일 비율로 총결제(roas)로 바꿔 쓴다. set = 직접 넣은 목표, 비우면 목표 파일의 값
+  function goalOf(opt, months, toTotal) {
     const g = opt.goal || {}, s = g.SNS || {}, auto = M => (M && M.target && M.targetRev ? M.targetRev / M.target * 100 : null);
-    return { ...g, roas: g.roas || auto(months.포탈), SNS: { ...s, roas: s.roas || auto(months.SNS) } };
+    const one = (o, key) => { const r = toTotal(key), roas = o.nroas > 0 ? o.nroas * r : o.roas || auto(months[key]); return { ...o, roas, nroas: o.nroas > 0 ? o.nroas : roas ? roas / r : null, set: o.nroas > 0 || o.roas > 0 }; };
+    return { ...one(g, '포탈'), SNS: one(s, 'SNS') };
   }
   const monthEnd = n => { const d = C.iso(n), y = +d.slice(0, 4), m = +d.slice(5, 7); return C.dnum(d.slice(0, 8) + '01') + C.monthDays(y, m) - 1; };
   // 목표 파일의 그 주 포탈 · SNS 목표 → 하루 평균. 주는 일요일과 월말에서 끊긴다. 없으면 null
@@ -1107,6 +1109,8 @@
     if (eff) {
       L.push('월말 예상 효율이 목표에 닿게 조정한다. 예산은 넘지 말아야 할 상한이고, 효율이 안 나오면 다 쓰지 않아도 된다.', `월말까지 ${M.remain}일. 예상은 최근 7일 효율이 그대로 이어진다고 본 값이라, 증액하면 효율이 떨어질 수 있다는 점을 감안한다.`);
       for (const x of project(T, r => r.cur)) if (x.cost > 0) L.push(`- ${x.grp} ${x.src} ${x.k === 'roas' ? 'ROAS' : '가입CPA'}: ${x.k === 'roas' ? '' : `목표 ${kv(x, x.goal)}, `}이달 지금까지 ${kv(x, x.now)}, 지금 세팅대로면 월말 ${kv(x, x.proj)}${x.need != null && x.k !== 'roas' ? `, 남은 기간에 필요한 효율 ${kv(x, x.need)}` : ''}`);
+      const set = groupsOn(T).map(g => [g.key, g.key === 'SNS' ? T.goal.SNS : T.goal]).filter(x => x[1].set);
+      if (set.length) L.push(`담당자가 정한 목표(거래액확대 월말 누적): ${set.map(([k, o]) => `${k === 'SNS' ? '인스타그램' : k} 순결제 ROAS ${pc(o.nroas)}(최근 28일 비율로 환산한 총결제 ${pc(o.roas)})`).join(', ')}. 판단 원칙의 전체 합산 목표보다 이 목표가 먼저다. 이 양식의 숫자는 총결제이므로 환산한 총결제 값과 비교한다.`);
       L.push('summary에 제안대로 했을 때 목표에 닿는지와, 닿지 않으면 무엇이 더 필요한지 적어 주세요.');
     } else {
       const own = T.limits.find(p => p.own);
