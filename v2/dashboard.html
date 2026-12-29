@@ -2095,13 +2095,14 @@ function adBuild() {
   const d = adDay();
   adT = adAns = adCk = null; adAnsErr = '';
   if (!d.sheet) return;
-  const sheet = AJ.parseSheet(d.sheet, adApply()), n = C.dnum(adApply());
+  const txt = AJ.padSheet(d.sheet), sheet = AJ.parseSheet(txt, adApply()), n = C.dnum(adApply());
+  if (AJ.renumber(sheet, d)) adSave();
   if (!sheet.days.includes(n)) throw new Error(`붙여넣은 시트는 ${AJ.md(sheet.days[0])}~${AJ.md(sheet.days[sheet.days.length - 1])} 주차인데 적용일은 ${AJ.md(n)}입니다. '다시 받기'로 그 주 시트를 받거나 적용일을 바꿔 주세요`);
   const X = cache.adX || (cache.adX = AJ.indexRaw(P.af ? C.prepare(C.afRecent(P.af, lastDate())) : R));
   adT = AJ.build(sheet, X, adOpt(adApply(), adTo()));
   if (d.answer) { try { adAns = AJ.parseAnswer(adT, d.answer); } catch (e) { adAnsErr = e.message; } }
   adCk = AJ.check(adT, adAns, adSt());
-  adNext = null; if (adT.nextM) { const k = C.iso(adT.nextM), e = C.iso(AJ.parseSheet(d.sheet, adApply()).days[6]); adNext = AJ.build(AJ.parseSheet(d.sheet, adApply()), X, adOpt(k, e)); }      // 월이 바뀌는 주: 다음 달 날짜의 하루 예산
+  adNext = null; if (adT.nextM) { const k = C.iso(adT.nextM), e = C.iso(sheet.days[6]); adNext = AJ.build(AJ.parseSheet(txt, adApply()), X, adOpt(k, e)); }      // 월이 바뀌는 주: 다음 달 날짜의 하루 예산
 }
 let adNext = null;
 const adOpt = (apply, to) => ({ mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay(), codes: AD.codes && AD.codes.map } : null, params: AD.params && AD.params.v, capx: AD.capx, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
@@ -2492,8 +2493,8 @@ function adLater() { if (adDown) setTimeout(adLater, 20); else if (S.page === 'a
 async function adSheetIn(txt, src = '', apply = adApply()) {
   if (!txt.trim()) return;
   try {
-    const s = AJ.parseSheet(txt, apply), d = AD.days[apply] || {}, keys = x => x.rows.map(r => r.id + r.key).join('\n'); let same = false;
-    if (d.sheet && (d.answer || d.st)) { try { same = keys(AJ.parseSheet(d.sheet, apply)) === keys(s); } catch (e) { /* 새로 시작 */ } }
+    const s = AJ.parseSheet(AJ.padSheet(txt), apply), d = AD.days[apply] || {}, keys = x => x.rows.map(r => r.id + r.key).join('\n'); let same = false;
+    if (d.sheet && (d.answer || d.st)) { try { same = keys(AJ.parseSheet(AJ.padSheet(d.sheet), apply)) === keys(s); } catch (e) { /* 새로 시작 */ } }
     await adSet({ sheet: s.text, tab: src, got: Date.now(), ...(same ? {} : { answer: '', st: {} }) }, apply); adPaste = false;
     if (d.answer && !same) toast('시트의 행이 바뀌어 이전 Claude 답과 고친 금액을 지웠습니다');
     render(true);

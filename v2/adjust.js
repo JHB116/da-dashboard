@@ -89,6 +89,22 @@
   }
   function money(v) { const s = String(v == null ? '' : v).replace(/[,\s원₩]/g, ''); return /^\d+(\.\d+)?$/.test(s) ? Math.round(+s) : null; }
   const isOff = v => /^(off|중지|종료|일시중지)$/i.test(String(v || '').trim());
+  // 행은 예산시트의 줄 번호('64행')로 부른다. 제목 줄부터 복사한 글은 위에 몇 줄이 있었는지 알 수 없어, 빈 줄을 채워 제목을 예산시트와 같은 5행에 둔다
+  const HEAD_ROW = 5;
+  function padSheet(text) { const t = String(text || ''), one = tsv(t.split(/\r?\n/, 1)[0])[0] || []; return one.some(c => sq(c) === '비용출처') ? '\n'.repeat(HEAD_ROW - 1) + t : t; }
+  // 예전 번호(K01 · N01 · I01)로 저장한 고친 금액과 코멘트 연결을 행 번호로 옮긴다. 옮긴 것이 있으면 true
+  const OLD_ID = /^[KNIX]\d{2,}$/;
+  function renumber(sheet, d) {
+    const to = new Map(sheet.rows.map(r => [r.no, r.id])), re = v => to.get(v) || v, st = Object.keys(d.st || {}), ag = Object.values(d.agMap || {});
+    if (!st.some(k => OLD_ID.test(k)) && !ag.some(v => String(v).split(',').some(x => OLD_ID.test(x)))) return false;
+    d.st = Object.fromEntries(Object.entries(d.st || {}).map(([k, v]) => [re(k), v])); d.agMap = Object.fromEntries(Object.entries(d.agMap || {}).map(([k, v]) => [k, String(v).split(',').map(re).join(',')]));
+    return true;
+  }
+  // Claude 가 적은 번호: '64행' · 64 · '64행 이름' · 예전 번호 'I11'
+  function idOf(rows, v) {
+    const s = String(v == null ? '' : v).trim(), n = /^\W*0*(\d{1,4})\s*(?:행|\D|$)/.exec(s), o = /^\W*([KNI])\s*-?0*(\d+)(?!\d)/i.exec(s), no = o && o[1].toUpperCase() + o[2].padStart(2, '0');
+    const r = rows.find(q => q.id === s) || (n && rows.find(q => q.id === n[1] + '행')) || (no && rows.find(q => q.no === no)); return r ? r.id : n ? n[1] + '행' : s;
+  }
   function parseSheet(text, ref) {
     const cells = tsv(text), h = cells.findIndex(r => r.some(c => sq(c) === '비용출처') && r.some(c => sq(c) === '광고그룹명'));
     if (h < 0) throw new Error("제목 줄(비용출처 · 매체 · 상품명 … )을 찾지 못했습니다. 예산시트의 제목 줄부터 마지막 행까지 A열 '주예산'을 포함해 복사해 주세요");
@@ -117,14 +133,14 @@
         total: c.a < 0 ? null : money(g(c.a)), set: set.map(d => g(d.i)) };
       row.scope = !!(media && src && (media === IG || (productOf(media, last.pr) && row.pno)));      // 인스타그램 카탈로그는 기획전번호가 없다
       const p = media === '카카오' ? 'K' : media === '네이버' ? 'N' : media === IG ? 'I' : 'X';
-      cnt[p] = (cnt[p] || 0) + 1; row.id = p + String(cnt[p]).padStart(2, '0');
+      cnt[p] = (cnt[p] || 0) + 1; row.no = p + String(cnt[p]).padStart(2, '0'); row.id = `${h + line + 2}행`;
       row.key = [row.media, row.product, row.src, row.pno, sq(row.grp), sq(row.sub)].join('|');
       rows.push(row);
     });
     if (!rows.length) throw new Error('제목 줄 아래에 읽을 행이 없습니다');
     const pr = rows.filter(r => r.scope && r.total == null && POOL.includes(r.src) && r.set.some(v => money(v) != null)), full = set.map((_, i) => pr.length >= 4 && pr.filter(r => r.set[i]).length >= pr.length * 0.7);
     const lastCol = Math.max(...days.map(d => d.i), ...Object.values(c));
-    const text2 = cells.slice(h).map(r => Array.from({ length: Math.min(r.length, lastCol + 1) }, (_, i) => String(r[i] || '').replace(/["\t]/g, ' ')).join('\t')).join('\n');
+    const text2 = '\n'.repeat(h) + cells.slice(h).map(r => Array.from({ length: Math.min(r.length, lastCol + 1) }, (_, i) => String(r[i] || '').replace(/["\t]/g, ' ')).join('\t')).join('\n');
     return { rows, full, days: set.map(d => d.n), lines: body.length, body, head: cells[h], lastCol, setCols: set.map(d => d.i), text: text2, hasTotal: c.a >= 0 };
   }
 
@@ -1113,7 +1129,7 @@
     if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '의견은 기획전번호, 지면(모먼트=디스플레이), ADID/관심사가 모두 맞는 행에만 연결한다. 하나라도 다르면 ids에 넣지 않고, 적혀 있지 않아 어느 행인지 알 수 없으면 ids를 비우고 reply에서 어느 행인지 묻는다.','줄 번호|자동으로 찾은 행|후보(붙이지 않음)|내용', ...ag] : []))(matchAgency(T, o.agency, o.agMap).map((x, i) => `C${i + 1}|${x.ids.join(' ') || '-'}${x.broad.length ? `(${x.broad.join(', ')} 표기가 없어 붙이지 않음)` : ''}|${x.cand.join(' ') || '-'}|${x.text.slice(0, 80)}`)));
     L.push('', '## 상품별 평균', '상품|비용출처|총결제ROAS7일|총결제ROAS28일|순결제ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
     for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), pc(a.k28.nroas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
-    L.push('', '## 그룹별 현황', ...(run.some(r => r.shaped) ? ['현재 = 적용 기간의 하루 평균 금액.'] : []), `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
+    L.push('', '## 그룹별 현황', 'id는 예산시트의 행 번호다. 설명과 reason에서도 이 번호(예: ' + (run[0] || { id: '6행' }).id + ')로 부른다.', ...(run.some(r => r.shaped) ? ['현재 = 적용 기간의 하루 평균 금액.'] : []), `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안|신호`);
     for (const r of run) L.push([r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', r.name, r.grp, r.state === 'off' ? '꺼짐' : r.fixed ? '총액고정' : '집행중', ...evs.map(k => { if (k === '소진율' && r.burnX) return '판단 제외'; const v = evNum(k, r); return v == null ? '-' : v; }), r.state === 'run' ? `${r.ref ? won(r.ref).replace(/,/g, '') : 'OFF'}${r.why ? `(${r.why})` : ''}` : '-', [...r.sig, ...(r.chg ? [`${md(r.chg.n)} 세팅 변경 ${won(r.chg.from)}→${won(r.chg.to)}`] : []), ...(r.mates ? [`실적이 ${r.mates.map(q => q.id).join('+')}와 섞여 있음(소진율은 합친 기준)`] : []), ...(r.via === 'name' ? ['다른 기획전으로 돌던 같은 이름 그룹의 실적'] : []), ...(!r.idx.length && r.started ? ['로우 연결 안 됨'] : [])].join(', ') || '-'].join('|'));
     const fr = v => (v && v.cost > 0 ? pc(v.trev / v.cost * 100) : '-'), fc = v => (v ? `${v.cost == null ? '-' : won(v.cost)}/${won(v.trev)}/${v.cost == null ? '-' : fr(v)}` : '-');
     L.push('', `## 예상 실적 (지금 세팅대로, 광고비/총결제거래액/총결제ROAS)`, `앞으로 쓸 돈은 최근 7일 ROAS로 번다고 본 값.`, `구분|${T.now ? `${md(T.D)} ${T.now.hour}시까지|` : ''}${md(T.D)} 마감 예상|이번 주 예상|${+C.iso(T.D).slice(5, 7)}월 예상|월 목표`);
@@ -1136,8 +1152,8 @@
     if (hs.length) { L.push('', '## 지난 조정과 결과 (조정 전 3일 → 후 최대 3일 총결제ROAS)'); for (const h of hs) L.push(`${h.date}|${h.now || '-'}|${h.name}|${h.what}|${h.status === 'hold' ? '담당자가 보류' : '적용'}|${pc(h.before)} → ${h.status === 'hold' || !h.afterDays ? '-' : `${pc(h.after)}(${h.afterDays}일)`}`); }
     L.push('', '## 답 형식', '먼저 오늘 판단을 5줄 안으로 설명하고, 이어서 아래 모양의 JSON 코드블록 하나를 붙여 주세요. 화면이 이 JSON을 읽습니다.',
       `- rows: 그룹별 현황의 모든 그룹(${run.length}개). 바꾸지 않는 그룹도 넣고 budget에 현재 금액을 그대로 적는다. action은 증액 · 감액 · 유지 · OFF 중 하나. 유지는 reason을 한 문장으로 짧게 쓰고 evidence는 비워도 된다. budget은 ${T.span > 1 ? '적용 기간의 하루 평균 금액' : '하루 예산'}, 끄면 0. 이미 꺼진 그룹을 그대로 두면 유지에 0, 다시 켜면 증액.${T.span > 1 ? ` 행사 종료처럼 날짜별 금액이 정해진 행만 days에 적는다. 요일 효율 때문에 나누지는 않는다. 예: "days":{"${C.iso(T.to)}":50000}` : ''}`, '- ideas: 시트에 없는 지면 · 타겟을 새로 켜거나, 소재 · 타겟 · 입찰처럼 예산이 아닌 조치. 금액이 들지 않으면 budget은 0. 기존 그룹에 대한 조치면 id를 적는다.', `- product는 ${PRODUCTS.map(p => p[1]).join(' · ')} 중 하나.`,
-      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. lines는 그 의견이 적힌 줄 번호(위 표의 C번호), ids는 그 의견이 가리키는 행의 id 전부(특정 행이 아니면 빈 배열). 형식: "agency":[{"lines":["C1"],"ids":["K01"],"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
-      '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"K01","action":"증액","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"K01","metric":"총결제ROAS7일","value":512}]},', '         {"id":"K02","action":"유지","budget":50000,"reason":"한 문장","evidence":[]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
+      `- evidence: 위 '그룹별 현황' 표에서 그대로 옮긴 숫자. metric은 열 이름(${evs.join(', ')}), 단위 기호 없이.`, '- 근거가 표에 없으면 지어내지 말고 reason에 추정이라고 적는다. confidence는 상 · 중 · 하.', ...(o.agency && o.agency.trim() ? ['- agency: 대행사 의견마다 하나. verdict는 반영 · 일부 반영 · 보류 중 하나, reply는 대행사에 그대로 보낼 수 있는 존댓말 한두 문장. lines는 그 의견이 적힌 줄 번호(위 표의 C번호), ids는 그 의견이 가리키는 행의 id 전부(특정 행이 아니면 빈 배열). 형식: "agency":[{"lines":["C1"],"ids":["6행"],"comment":"의견 요지","verdict":"보류","reply":"답변"}]'] : []), '```json',
+      '{"summary":"오늘 핵심 한두 문장",', ' "rows":[{"id":"6행","action":"증액","budget":70000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[{"id":"6행","metric":"총결제ROAS7일","value":512}]},', '         {"id":"7행","action":"유지","budget":50000,"reason":"한 문장","evidence":[]}],', ' "ideas":[{"type":"지면|타겟|소재|입찰|기타","id":"","src":"거래액확대","pno":"123456","product":"홈피드","title":"한 줄 제안","todo":"대행사가 할 일","budget":50000,"reason":"왜","effect":"기대 효과","confidence":"중","evidence":[]}]}', '```');
     return L.join('\n');
   }
 
@@ -1164,13 +1180,13 @@
     if (!o) throw new Error('답에서 JSON을 찾지 못했습니다. Claude의 답 전체를 복사했는지, 중간에 끊기지 않았는지 확인해 주세요');
     const by = new Map(T.scope.map(r => [r.id, r])), warn = [], rows = new Map(), ideas = []; let acts = 0;
     const evid = list => (Array.isArray(list) ? list : []).map(e => {
-      const r = by.get(String(e.id || '').trim().toUpperCase()), k = sq(e.metric), num = typeof e.value === 'number' ? e.value : parseFloat(String(e.value).replace(/[,%원\s]/g, ''));
+      const r = by.get(idOf(T.scope, e.id)), k = sq(e.metric), num = typeof e.value === 'number' ? e.value : parseFloat(String(e.value).replace(/[,%원\s]/g, ''));
       const real = r && EV[k] ? evNum(k, r) : null;
       return { id: r ? r.id : String(e.id || ''), metric: k, value: num, real, ok: real != null && Math.abs(real - num) <= Math.max(DP[k] ? 0.011 : 1, Math.abs(real) * 0.01) };
     });
     const text1 = v => (v == null ? '' : String(v)).trim();
     for (const x of o.rows || []) {
-      const raw = String(x.id || '').trim().toUpperCase(), m0 = /^\W*([KNI])\s*-?0*(\d+)(?!\d)/.exec(raw), id = by.has(raw) || !m0 ? raw : m0[1] + m0[2].padStart(2, '0'), r = by.get(id);      // 'K1', 'K01 이름'도 K01
+      const id = idOf(T.scope, x.id), r = by.get(id);
       let b = amount(x.budget); if (b == null && r) b = /유지/.test(x.action || '') ? r.cur : /OFF/i.test(x.action || '') ? 0 : null;
       if (!r) { warn.push(`${id || '(id 없음)'}: 시트에 없는 행이라 뺐습니다`); continue; }
       if (b == null || b < 0) { warn.push(`${id}: 금액을 읽지 못해 뺐습니다`); continue; }
@@ -1188,10 +1204,10 @@
     const lost = T.scope.filter(r => (r.state === 'run' || r.state === 'off') && !rows.has(r.id)).map(r => r.id);
     if (lost.length) warn.push(`답에 빠진 그룹 ${lost.length}개: ${lost.join(', ')}. 지금 금액을 그대로 둡니다${acts ? '' : '. 바꾸는 그룹만 적던 예전 형식의 답으로 보입니다'}`);
     (o.ideas || []).forEach((x, i) => {
-      const r = by.get(String(x.id || '').trim().toUpperCase()), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
+      const r = by.get(idOf(T.scope, x.id)), p = PRODUCTS.find(([, n]) => sq(x.product).includes(n)) || (/모먼트/.test(x.product || '') ? PRODUCTS[0] : mediaOf(x.product) === IG ? [IG, '기타'] : null);
       ideas.push({ i, type: text1(x.type) || '기타', id: r ? r.id : '', src: srcOf(x.src || '') || (r ? r.src : ''), pno: pnoOf(x.pno) || (r ? r.pno : ''), media: p ? p[0] : r ? r.media : '', product: p ? p[1] : r ? r.product : '', title: text1(x.title), todo: text1(x.todo), budget: Math.max(0, Math.round(amount(x.budget) || 0)), reason: text1(x.reason), effect: text1(x.effect), conf: text1(x.confidence), ev: evid(x.evidence) });
     });
-    const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply), lines: (Array.isArray(x.lines) ? x.lines : x.lines != null ? [x.lines] : []).map(v => parseInt(String(v).replace(/\D/g, ''), 10)).filter(v => v > 0), ids: [...new Set((Array.isArray(x.ids) ? x.ids : x.id ? [x.id] : []).map(v => String(v).trim().toUpperCase()))].filter(v => by.has(v)) })).filter(x => x.comment || x.reply);
+    const agency = (Array.isArray(o.agency) ? o.agency : []).map(x => ({ comment: text1(x.comment), verdict: text1(x.verdict), reply: text1(x.reply), lines: (Array.isArray(x.lines) ? x.lines : x.lines != null ? [x.lines] : []).map(v => parseInt(String(v).replace(/\D/g, ''), 10)).filter(v => v > 0), ids: [...new Set((Array.isArray(x.ids) ? x.ids : x.id ? [x.id] : []).map(v => idOf(T.scope, v)))].filter(v => by.has(v)) })).filter(x => x.comment || x.reply);
     return { summary: text1(o.summary), rows, ideas, agency, warn, lost };
   }
 
@@ -1360,7 +1376,7 @@
       const cut = line.replace(/^[-•*·]\s*/, '').split(/\s+[-–—:>]+\s+|:\s+|\s*(?:→|->|=>)\s*/).filter(x => cmtKey(x)), who = cut.length > 1 && !/^(ㄴ|└|↳)$/.test(cut[0]) && (() => { const o = facts(cut[0]), n = cut[0].match(/\d{6,}/g) || []; return byList(rs, cut[0], o, o, 1) || byName(rs, cut[0]).l.length || rs.some(x => x.r.pno && n.includes(x.r.pno)); })() ? cut[0] : line;
       const own = facts(who), sub = /^(ㄴ|└|→|->|=>|↳|>)/.test(line) || /^[ \t]{2,}/.test(raw);
       const f = { ...own }; if (ctx) { if (!own.media.length && !own.product.length) { f.media = ctx.f.media; f.product = ctx.f.product; } else if (!own.product.length && ctx.f.product.length && own.media.every(m => ctx.f.media.includes(m))) f.product = ctx.f.product; if (!own.tg.length) f.tg = ctx.f.tg; if (!own.src.length) f.src = ctx.f.src; }
-      const ids = (line.match(/(?:^|[^A-Za-z0-9])([KNI]\d{2})(?![A-Za-z0-9])/g) || []).map(x => x.slice(-3).toUpperCase()), nums = line.match(/\d{6,}/g) || [];
+      const ids = [...line.matchAll(/(?<![\d.,])(\d{1,3})\s*행(?=$|[^가-힣]|[은는이의을도과와에])/g)].map(x => x[1] + '행'), nums = line.match(/\d{6,}/g) || [];
       let l = rs.filter(x => ids.includes(x.r.id) || (x.r.gid && nums.includes(x.r.gid))), used = [], named = l.length > 0, miss = [], groups = l.length ? [] : null;      // groups = 이름마다 찾은 행 (행 번호 · 그룹ID로 찾았으면 따질 것이 없다)
       const strict = n => { l = byTag(fit(n, f), who); groups = [[l, f]]; if (!l.length) { const o = byTag(fit(n, own), who); groups = o.length ? [[o, f, ['지면']]] : [[n, f, ['지면 · 타겟']]]; }  };
       const cand = new Set(), why = new Set(), sureOf = new Set(), broad = new Set(), vgs = [];      // broad = 줄에 적히지 않아 붙이지 못한 것, vgs = 그 묶음들(아래 줄에 표기가 나오면 다시 본다)
@@ -1386,7 +1402,7 @@
       // Claude 가 고른 행도 이 안에서만 받는다: 줄에 적힌 지면 · 타겟과 어긋나지 않고, 찾은 기획전과 같은 행
       const near = [...l, ...cand], pn = new Set(near.map(x => x.r.pno || x.r.id)), allow = (ids.length ? l : why.has('기획전번호') ? [] : fit(rs, f).filter(x => !near.length || pn.has(x.r.pno || x.r.id))).map(x => x.r.id);
       let man = map[line], all = l.map(x => x.r.id);
-      if (man) { const on = man.split(','); all = man === '-' ? [] : T.scope.some(r => on.includes(r.id)) ? T.scope.filter(r => on.includes(r.id)).map(r => r.id) : all; }      // 여러 행은 'N01,N02'
+      if (man) { const on = man.split(','); all = man === '-' ? [] : T.scope.some(r => on.includes(r.id)) ? T.scope.filter(r => on.includes(r.id)).map(r => r.id) : all; }      // 여러 행은 '15행,16행'
       // 그룹 이름 없이 매체 · 상품만 적힌 줄은 그 매체 전체에 대한 의견
       const wide = !all.length && !cand.size && !man && !named && (f.media.length || f.product.length) ? { media: f.media, product: f.product } : null;
       out.push({ text: line.replace(/^(?:[-•*·ㄴ└↳]\s*)+/, ''), key: line, ids: all, wide, man: !!man, miss: man ? [] : miss, cand: man ? [] : [...cand].filter(x => !l.includes(x)).map(x => x.r.id), why: [...why], broad: man ? [] : [...broad], allow }); prev = { l, cand: [...cand], why: [...why], broad: [...broad], vgs, no: nums.some(n => rs.some(x => x.r.pno === n)) || !!(ctx && ctx.no) };
@@ -1435,7 +1451,7 @@
     return out;
   }
 
-  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, PARAM_NAME, PRINCIPLES, RULES, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
