@@ -525,11 +525,11 @@ test('설정을 바꾼 날은 소진율을 계산하지 않는다', () => {
   assert.match(A.prompt(T), /\n3행\|카카오 디스플레이\|.*\|판단 제외\|/);
   const L = build({ logs: [{ date: '2026-12-21', items: [{ key: row(build(), '5행').key, status: 'ok' }] }] }); assert.ok(row(L, '5행').burnX); assert.ok(!row(L, '6행').burnX);
 });
-test('총예산: 이번 주 보상 청구액을 더하고, 예전에 저장한 여러 주 합산 한도는 쓰지 않는다', () => {
+test('총예산: 예전에 저장한 보상 청구액과 여러 주 합산 한도는 쓰지 않는다', () => {
   const key = 'e영업|900003', cap = capx => build({ capx }).caps.find(c => c.key === key);
-  const a = cap({ claim: { [`2026-12-21|${key}`]: 50000, [`2026-12-14|${key}`]: 7000 } }); assert.deepEqual([a.total, a.spent, a.claim, a.rest], [970000, 180000, 50000, 840000]);
+  const a = cap({ claim: { [`2026-12-21|${key}`]: 50000, [`2026-12-14|${key}`]: 7000 } }); assert.deepEqual([a.total, a.spent, a.rest], [970000, 180000, 790000]);
   const per = { [key]: { from: '2026-12-14', to: '2026-12-27', total: 3000000 } }; assert.equal(cap({ per }).total, 970000);
-  const p = A.prompt(build({ capx: { per } })); assert.doesNotMatch(p, /주별 한도는 없다/); assert.match(p, /쓴 돈\|보상 청구액\|남은 돈/);
+  const p = A.prompt(build({ capx: { per } })); assert.doesNotMatch(p, /주별 한도는 없다/); assert.match(p, /쓴 돈\|남은 돈/);
 });
 test('톡채널검색 첫구매: 이달 쓴 돈과 하루 한도에 넣는다', () => {
   const o = { budget: {}, target: { spend: 14000000, rev: 70000000 } }, base = build(o), w = F.raw(); w.dims.pr.push('톡채널검색'); const pr = w.dims.pr.length - 1, md = w.dims.md.indexOf('카카오'), src = w.dims.src.indexOf('신규고객확대');

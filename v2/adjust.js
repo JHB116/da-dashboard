@@ -612,12 +612,12 @@
       c.rows.push(r); if (r.total == null) c.blank++; else c.total += r.total;
     }
     for (const c of caps.values()) {
-      // 총예산은 A열(그 주). 보상 청구액은 쓴 돈에서 뺀다
-      c.base = c.total; c.claim = ((opt.capx || {}).claim || {})[`${C.iso(mon)}|${c.key}`] || 0;
+      // 총예산은 A열(그 주)
+      c.base = c.total;
       c.name = c.rows[0].name.replace(/\([^)]*\)$/, '');
       const l = POOL.includes(c.src) || !c.pno ? [...new Set(c.rows.flatMap(r => r.idx))] : [...new Set([...collect(X, k => k[2] === c.src && k[3] === c.pno), ...c.rows.flatMap(r => (r.via === 'pno' ? r.idx : []))])];
       c.spent = total(X, l, mon, Math.min(lastN, apply - 1)).cost + sum(gap, n => sum(c.rows, r => used(r, n)));
-      c.rest = c.total - c.spent + c.claim;
+      c.rest = c.total - c.spent;
       c.left = Math.max(1, ...c.rows.map(r => r.left));
       for (const r of c.rows) if (!r.left) r.left = c.left;                 // 꺼 둔 행을 다시 켜면 묶음의 남은 날만큼 쓴다
     }
@@ -1125,7 +1125,7 @@
     L.push(`- 켜 두는 그룹은 최소 ${won(T.P.min)}원. 더 줄여야 하면 OFF. (총액 고정 행은 예외. 새로 켜는 지면은 총액 고정이어도 이 금액 이상)`, '- 총액 고정 행(e영업 등)은 기획전별로 받은 돈이다. 같은 기획전 안에서는 상품 · 그룹 사이로 옮길 수 있지만 총액을 넘거나 다른 기획전 · 다른 비용출처로 옮길 수 없다.', '- e영업 · 브랜드비용은 budget의 비율대로 프로그램이 기획전의 남은 돈을 나눈다. 새 지면(ideas) 금액 × 남은 일수를 먼저 뺀다.');
     if (T.chs.day > 0 || T.chs.l.length) L.push(`- 톡채널검색 첫구매 지출은 이번 달 쓴 돈${T.month.chs ? `(${won(T.month.chs)}원)` : ''}${T.limitOf('카카오').own ? '에 포함한다' : '과 하루 한도에 모두 포함한다'}. ${T.limitOf('카카오').avail == null ? `하루 약 ${won(T.chs.day)}원을 쓴다.` : T.limitOf('카카오').own ? `위 하루 금액에는 넣지 않는다(하루 약 ${won(T.chs.day)}원을 따로 쓴다).` : `위 하루 금액은 여기에 드는 하루 약 ${won(T.chs.day)}원을 이미 뺀 값이다.`}`);
     if (T.scope.some(r => r.media === IG)) L.push(...(T.limits.some(p => p.groups && p.media.length > 1) ? ['- 포탈과 SNS의 광고비는 합계만 지키면 된다. 카카오 · 네이버 · 인스타그램 사이로 금액을 자유롭게 옮길 수 있고, 매체별 한도는 없다.'] : []), '- 인스타그램 카탈로그는 상품 피드로 도는 광고라 기획전번호가 없다. 포탈과 ROAS 수준이 다르니 인스타그램끼리 비교한다.');
-    if (T.caps.length) { L.push('', '남은 돈 = 총예산 - 쓴 돈 + 보상 청구액', '비용출처|기획전|이름|총예산|쓴 돈|보상 청구액|남은 돈|행(남은 일수)'); for (const c of T.caps) L.push([c.src, c.pno, c.name, c.total ? won(c.total) : '시트에 없음(늘리지 말 것)', won(c.spent), won(c.claim), c.total ? won(c.rest) : '-', c.rows.map(r => `${r.id}(${r.state === 'off' ? '꺼짐, 켜면 ' : r.state === 'wait' ? '예정 ' : ''}${r.left}일)`).join(' ')].join('|')); }
+    if (T.caps.length) { L.push('', '남은 돈 = 총예산 - 쓴 돈', '비용출처|기획전|이름|총예산|쓴 돈|남은 돈|행(남은 일수)'); for (const c of T.caps) L.push([c.src, c.pno, c.name, c.total ? won(c.total) : '시트에 없음(늘리지 말 것)', won(c.spent), c.total ? won(c.rest) : '-', c.rows.map(r => `${r.id}(${r.state === 'off' ? '꺼짐, 켜면 ' : r.state === 'wait' ? '예정 ' : ''}${r.left}일)`).join(' ')].join('|')); }
     L.push('', '## 숫자 기준', "- 이 양식의 ROAS와 거래액은 모두 총결제 기준이다. 순결제는 이름에 '순결제'가 붙은 열뿐이고 참고용이다. 아래 원칙이나 지난 답에 순결제로 적힌 ROAS 기준이 있어도 총결제로 판단한다.");
     L.push(`- 시간대 소진 비중(그 시각까지 하루 금액 중 쓰는 몫): ${HOURS.slice(1, -1).map(([h, v]) => `${h}시 ${v.toFixed(2)}%`).join(', ')}. ${T.now ? `판정ROAS에는 ${T.now.hour}시 ${(shareAt(T.now.hour) * 100).toFixed(2)}%를 썼다.` : '당일 실적을 받지 않아 판정ROAS는 금주 누적만으로 계산했다.'}`, "- 소진율이 '판단 제외'인 행은 어제 설정을 바꿔 하루 금액과 견줄 수 없다. 소진율로 판단하지 않는다.");
     if (T.now && T.now.est) L.push('- 당일 거래액은 순결제로 받아 최근 28일 비율로 총결제로 환산한 값이다.');
