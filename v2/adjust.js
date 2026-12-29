@@ -811,10 +811,10 @@
     const { X, scope, y } = T, need = scope.filter(r => r.started && r.state !== 'off'), bad = [];
     const igFree = new Map();                                              // 어느 행에도 못 붙인 인스타그램 로우
     for (const [k, l] of X.by) { const [m, p, s, n] = k.split('|'); if (m === IG) for (const i of l) if (!T.igUsed.has(i)) { const nm = X.lab.sub[X.at('sub', i)] || X.lab.afn[X.at('afn', i)] || X.lab.camp[X.at('camp', i)] || '(이름 없음)', kk = [p, s, n, nm].join('|'); let o = igFree.get(kk); if (!o) igFree.set(kk, o = { p, s, n, nm, l: [] }); o.l.push(i); } }
-    for (const o of igFree.values()) { o.c7 = total(X, o.l, y - 6, y).cost; o.c1 = total(X, o.l, y, y).cost; }
+    for (const o of igFree.values()) { o.cw = total(X, o.l, T.mon, y).cost; o.c1 = total(X, o.l, y, y).cost; }
     for (const r of need) if (!r.idx.length && r.media === IG) {
-      const near = [...igFree.values()].filter(o => o.c7 > 0).sort((a, b) => b.c7 - a.c7).slice(0, 4);
-      bad.push({ r, hint: near.length ? `로우에서 이름이나 기획전번호가 맞는 것을 못 찾았습니다. 아직 연결 안 된 로우: ${near.map(o => `${o.nm}(${o.p}/${o.s}${o.n ? '/' + o.n : ''})`).join(', ')}` : '로우에 연결할 인스타그램 실적이 없습니다' });
+      const near = [...igFree.values()].filter(o => o.cw > 0).sort((a, b) => b.cw - a.cw).slice(0, 4);
+      bad.push({ r, hint: near.length ? `로우에서 이름이나 기획전번호가 맞는 것을 못 찾았습니다. 이번 주에 돈이 나갔는데 시트에서 행을 못 찾은 광고: ${near.map(o => `${o.nm}(${o.p}/${o.s}${o.n ? '/' + o.n : ''})`).join(', ')}` : '시트에는 금액이 있는데 로우에 이번 주 실적이 없습니다. 새로 켠 광고면 실적이 들어온 뒤 이어지고, 아직 시작 전이면 시트의 금액을 시작하는 날 칸으로 옮겨 주세요' });
     }
     for (const r of need) if (!r.idx.length && r.media !== IG) {
       const near = [...X.by.keys()].map(k => k.split('|')).filter(k => r.pno && k[3] === r.pno);

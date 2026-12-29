@@ -687,3 +687,12 @@ test('당일 실적: 로우에 없는 코드는 AF코드 시트의 값을 이름
   const T = go({ NEW1: { md: '카카오', pr: '비즈보드', src: '거래액확대', pno: '900002', camp: '골프', sub: '골프', afn: '골프_배너C(ADID)' }, NEW2: { md: '토스', src: '거래액확대' } });
   assert.equal(row(T, 'K04').now.trev, 45000); assert.equal(T.now.booked, 2); assert.deepEqual([T.now.none.n, T.now.none.fresh], [2, 1]);      // 조정 대상이 아닌 매체는 알리지 않는다
 });
+test('로우와 연결 안 됨: 못 이은 광고는 이번 주에 돈이 나간 것만 보여 준다', () => {
+  const sh = F.sheet().replaceAll('브랜드가_카탈로그', '없는브랜드_카탈로그'), s = F.raw(), mon = '2026-12-21';
+  assert.match(build({}, sh).linked.bad[0].hint, /이번 주에 돈이 나갔는데.*브랜드가/);
+  const ds = C.prepare(s), old = ds.dims.sub.findIndex(v => /브랜드가/.test(v)); assert.ok(old >= 0);
+  for (let i = 0; i < ds.n; i++) if (ds.f.sub[i] === old && ds.dn[ds.f.d[i]] >= C.dnum(mon)) ds.f.cost[i] = 0;
+  assert.ok(!/브랜드가/.test(build({ X: A.indexRaw(ds) }, sh).linked.bad[0].hint));
+  for (let i = 0; i < ds.n; i++) if (ds.dn[ds.f.d[i]] >= C.dnum(mon)) ds.f.cost[i] = 0;
+  assert.match(build({ X: A.indexRaw(ds) }, sh).linked.bad.find(x => x.r.media === '인스타그램').hint, /이번 주 실적이 없습니다/);
+});
