@@ -2069,7 +2069,9 @@ const adDay = () => AD.days[adApply()] || {};
 const adSt = () => Object.fromEntries(Object.entries(adDay().st || {}).filter(([k, v]) => k[0] === 'i' || v.s !== 'hold'));      // 예전에 행에 눌러 둔 '보류'는 버튼이 없어져 풀 수 없으므로 무시한다
 const adNowDay = () => C.iso(C.dnum(lastDate()) + 1);                     // 당일 실적 = 로우가 아직 없는 첫날
 // 적용 마지막 날 — 따로 고르지 않으면 그날 하루, 그 주의 마지막 출근일이면 일요일까지. 두 달을 섞지 않게 월말에서 끊는다
-const adMaxTo = () => { const a = C.dnum(adApply()); return Math.min(a + (7 - C.dow(a)) % 7, AJ.monthEnd(a)); };
+const adSun = () => { const a = C.dnum(adApply()); return a + (7 - C.dow(a)) % 7; }, adMaxTo = () => Math.min(adSun(), AJ.monthEnd(C.dnum(adApply())));
+// 월이 바뀌는 주에 다음 달 날짜로 넘어간다. 받아 둔 시트는 그대로 쓴다
+async function adJump(to) { const n = AJ.monthEnd(C.dnum(adApply())) + 1, k = C.iso(n), d = adDay(), has = (AD.days[k] || {}).sheet; await adSet({ ...(has || !d.sheet ? {} : { sheet: d.sheet, tab: d.tab, got: d.got }), ...(to ? { to } : {}) }, k); S.adApply = k; adPaste = false; render(true); window.scrollTo(0, 0); }
 function adTo() { const a = C.dnum(adApply()), v = adDay().to ? C.dnum(adDay().to) : AJ.defaultTo(a); return C.iso(Math.min(adMaxTo(), Math.max(a, v))); }
 async function adSet(patch, k = adApply()) { AD.days[k] = { ...(AD.days[k] || {}), ...patch, ts: Date.now() }; if (!await adSave()) toast('브라우저 저장소를 쓸 수 없어 새로고침하면 조정 내용이 사라집니다'); }
 const adTarget = (g = '포탈', day = adApply()) => (((P.targets || {}).monthly_media || {})[g] || {})[day.slice(0, 7)] || null;      // 목표 파일의 그 달 포탈 · SNS 목표
@@ -2125,7 +2127,7 @@ function renderAdjust(main) {
   const d = adDay(), T = adT, st = adSt(), mo = adMode();
   let h = `<div class="ad"><section><div class="sec-h"><h2>캠페인 조정</h2><span class="desc">카카오 · 네이버 · 인스타그램의 거래액확대 · 신규고객확대 · e영업. 실적은 ${adYmd(lastDate())}까지${window.DA_BUILD ? ` · 화면 버전 ${esc(window.DA_BUILD)}` : ''}</span></div>`;
   const gR = T ? T.goal : mo.goal;
-  h += `<div class="card pad"><div class="bar2"><span class="field">적용일 <span class="ad-dt"><b>${adYmd(adApply())}</b><input type="date" id="adApply" value="${adApply()}" aria-label="적용 시작일"></span> ~ <span class="ad-dt"><b>${adYmd(adTo())}</b><input type="date" id="adTo" value="${adTo()}" min="${adApply()}" max="${C.iso(adMaxTo())}" aria-label="적용 마지막 날"></span> <b>${C.dnum(adTo()) - C.dnum(adApply()) + 1}일치</b>${adApply() === adReal() ? '' : ' <button class="btn" data-ad="today">오늘로 돌아가기</button>'}</span>
+  h += `<div class="card pad"><div class="bar2"><span class="field">적용일 <span class="ad-dt"><b>${adYmd(adApply())}</b><input type="date" id="adApply" value="${adApply()}" aria-label="적용 시작일"></span> ~ <span class="ad-dt"><b>${adYmd(adTo())}</b><input type="date" id="adTo" value="${adTo()}" min="${adApply()}" max="${C.iso(adSun())}" aria-label="적용 마지막 날"></span> <b>${C.dnum(adTo()) - C.dnum(adApply()) + 1}일치</b>${adSun() > adMaxTo() ? ` <button class="btn" data-ad="nextm">${AJ.md(adMaxTo() + 1)}~${AJ.md(adSun())} 조정하기</button>` : ''}${adApply() === adReal() ? '' : ' <button class="btn" data-ad="today">오늘로 돌아가기</button>'}</span>
     <span class="field">조정 방식</span><div class="seg" role="group" aria-label="조정 방식"><button data-ad-mode="budget" aria-pressed="${mo.mode === 'budget'}">예산 우선</button><button data-ad-mode="eff" aria-pressed="${mo.mode === 'eff'}">효율 우선</button></div>
     <span class="hint">${mo.mode === 'eff' ? '월말 예상 효율이 목표에 닿게 조정합니다. DA 전체 = 포탈 + SNS의 거래액확대 + 신규고객확대. 예산은 상한으로만 씁니다. 목표 순결제 ROAS를 비우면 목표 파일의 월 목표를 씁니다' : '월 목표에서 쓴 돈을 뺀 나머지를 남은 날에 고르게 나눠 그 금액에 맞춥니다'}</span></div>
     <div class="bar2">${mo.mode === 'eff' ? `<span class="field">DA 전체 목표 순결제 ROAS ${adGoalIn(gR)}</span><span class="field">DA 전체 목표 가입CPA(신규고객확대) <input type="text" class="won" data-adm="jcpa" value="${AJ.won(mo.goal.jcpa)}"> 원</span>` : ''}
@@ -2386,7 +2388,7 @@ document.addEventListener('click', async e => {
     case 'clear': await adSet({ st: Object.fromEntries(Object.entries(st).filter(([k]) => /^a\d+$/.test(k))) });      // 고친 회신은 남긴다
       render(true); return;
     case 'today': S.adApply = ''; adPaste = false; render(true); return;
-    case 'nextm': { const k = C.iso(adT.nextM), d = adDay(); if (!(AD.days[k] || {}).sheet) await adSet({ sheet: d.sheet, tab: d.tab, got: d.got }, k); S.adApply = k; adPaste = false; render(true); window.scrollTo(0, 0); return; }
+    case 'nextm': await adJump(C.iso(adSun())); return;
     case 'col': case 'cols': copyText(AJ.sheetColumn(adT, adCk, ds.ad === 'cols'), `일예산 ${adT.sheet.lines}행을 복사했습니다. 시트의 ${AJ.md(adT.apply)} 세팅 열 첫 데이터 행에 붙여넣으세요`); return;
     case 'add': copyText(AJ.newRows(adT, adCk), '새로 추가할 행을 복사했습니다'); return;
     case 'reply': { const o = adReplyOut(adT); copyText(o.text, `대행사 회신을 복사했습니다${o.empty ? `. 회신이 없는 코멘트 ${o.empty}줄은 원문만 넣었습니다` : ''}`); return; }
@@ -2397,6 +2399,7 @@ document.addEventListener('change', async e => {
   const t = e.target, ds = t.dataset; if (S.page !== 'adjust' || !R) return;
   if (t.id === 'adApply') { if (t.value) { S.adApply = t.value === adReal() ? '' : t.value; adPaste = false; render(true); } }
   else if (t.id === 'adOwn') { const v = AJ.money(t.value); if (t.value.trim() && v == null) { toast('금액을 숫자로 넣어 주세요'); return; } await adSet({ own: v || null }); adLater(); }
+  else if (t.id === 'adTo' && t.value && C.dnum(t.value) > adMaxTo()) { const v = C.iso(Math.min(adSun(), C.dnum(t.value))); await adJump(v); toast(`월 예산이 달라 ${AJ.md(C.dnum(adApply()))}부터 따로 조정합니다`); }      // 다음 달 날짜를 고르면 다음 달 1일부터로 넘어간다
   else if (t.id === 'adTo') { await adSet({ to: t.value || '' }); render(true); }
   else if (ds.adm) { const v = parseFloat(t.value.replace(/[,%원\s]/g, '')); AD.mode = { ...(AD.mode || {}), [ds.adm]: v > 0 ? v : null, ts: Date.now() }; await adSave(); adLater(); }
   else if (t.id === 'adAgency') { await adSet({ agency: t.value }); adLater(); }
