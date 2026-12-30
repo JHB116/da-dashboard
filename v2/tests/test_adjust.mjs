@@ -858,3 +858,9 @@ test('OFF 보류: e영업 · 브랜드비용은 판정ROAS 200% 미만이어도 
   assert.equal(r.src, 'e영업'); assert.equal(h({ judge: 150, hasData: true }), 'e영업 총액 고정'); assert.equal(h({ judge: 0, hasData: true, src: '브랜드비용' }), '브랜드비용 총액 고정');
   assert.equal(h({ judge: 200, hasData: true }), ''); assert.equal(h({ judge: null }), ''); assert.equal(h({ judge: 100, state: 'off' }), ''); assert.equal(h({ judge: 100 }, row(T, '5행')), '');
 });
+test('일예산 열 복사: 마지막 광고 행까지만. 아래 빈 줄과 TOTAL 합계표는 넣지 않는다', () => {
+  const S = n => ['', n, '', '', '', '', '', '', '', Array(7).fill('999,999')], T = build({ to: '2026-12-27' }, F.sheet([...F.ROWS, null, null, S('TOTAL'), S('거래액확대'), null, S('카카오')])), ck = A.check(T, null, {}), p = A.pasteSpan(T);
+  assert.deepEqual(p, { n: 13, from: 3, to: 15 }); assert.ok(T.sheet.lines > p.n);
+  for (const t of [A.sheetColumn(T, ck), A.sheetColumn(T, ck, true), A.dayColumn(T, ck, T.apply)]) { assert.equal(t.split('\n').length, 13); assert.doesNotMatch(t, /999/); }
+  assert.equal(A.sheetColumn(T, ck, true), A.sheetColumn(build({ to: '2026-12-27' }), A.check(build({ to: '2026-12-27' }), null, {}), true));
+});

@@ -2331,6 +2331,7 @@ function adTable(T, st) {
 const adHo = new Set(), adHs = new Set();      // 표에서 이력을 펼친 행 · 이력 목록에서 고른 건
 let adHr = null;      // 대행사 회신 글의 미리보기 {text, req, flip: 기본값과 다르게 누른 건, pick: {번호: 고른 행}}
 let adHf = 'all', adHp = false, adHu = [], adHb = [];      // 보기 · 붙여넣기 칸 · 방금 지운 건 · 읽지 못한 줄
+const adPasteAt = () => { const p = AJ.pasteSpan(adT); return `${p.from}~${p.to}행`; };
 const adHl = () => Object.values(AD.hist || {}).filter(x => !x.del);
 const adHd = d => (d ? `${+d.slice(5, 7)}/${+d.slice(8)}` : '');
 function adHistTag(r) {
@@ -2463,7 +2464,7 @@ document.addEventListener('click', async e => {
   }
   if (ds.adGoto) { const i = document.querySelector(`table.ad2 input[data-ad-v="${ds.adGoto}"]`); if (i) { i.scrollIntoView({ block: 'center', inline: 'center' }); i.focus({ preventScroll: true }); i.select(); } return; }
   if (ds.adSkip) { const k = adErrKey(adCk.errors[+ds.adSkip]), l = adDay().skip || []; await adSet({ skip: l.includes(k) ? l.filter(x => x !== k) : [...l, k] }); render(true); return; }
-  if (ds.adDay) { copyText(AJ.dayColumn(adT, adCk, +ds.adDay), `${AJ.md(+ds.adDay)} 일예산 ${adT.sheet.lines}행을 복사했습니다. 시트의 ${AJ.md(+ds.adDay)} 세팅 열 첫 데이터 행에 붙여넣으세요`); return; }
+  if (ds.adDay) { copyText(AJ.dayColumn(adT, adCk, +ds.adDay), `${AJ.md(+ds.adDay)} 일예산 ${adPasteAt()}을 복사했습니다. 시트의 ${AJ.md(+ds.adDay)} 세팅 열 ${AJ.pasteSpan(adT).from}행에 붙여넣으세요`); return; }
   switch (ds.ad) {
     case 'csv': {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + AJ.sheetTable(adT, adCk).map(r => r.map(v => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\r\n')], { type: 'text/csv' }));
@@ -2494,7 +2495,7 @@ document.addEventListener('click', async e => {
       render(true); return;
     case 'today': S.adApply = ''; adPaste = false; render(true); return;
     case 'nextm': await adSet({ to: C.iso(adMaxTo()) }); render(true); return;
-    case 'col': case 'cols': copyText(AJ.sheetColumn(adT, adCk, ds.ad === 'cols'), `일예산 ${adT.sheet.lines}행을 복사했습니다. 시트의 ${AJ.md(adT.apply)} 세팅 열 첫 데이터 행에 붙여넣으세요`); return;
+    case 'col': case 'cols': copyText(AJ.sheetColumn(adT, adCk, ds.ad === 'cols'), `일예산 ${adPasteAt()}을 복사했습니다. 시트의 ${AJ.md(adT.apply)} 세팅 열 ${AJ.pasteSpan(adT).from}행에 붙여넣으세요`); return;
     case 'add': copyText(AJ.newRows(adT, adCk), '새로 추가할 행을 복사했습니다'); return;
     case 'reply': { const o = adReplyOut(adT); copyText(o.text, `대행사 회신을 복사했습니다${o.empty ? `. 회신이 없는 코멘트 ${o.empty}줄은 원문만 넣었습니다` : ''}`); return; }
     case 'log': await adSet({ log: AJ.logItems(adT, adAns, st, adCk) }); toast('조정 이력에 저장했습니다'); render(true); return;

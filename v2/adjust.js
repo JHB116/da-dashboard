@@ -1383,12 +1383,14 @@
 
   // ── 내보내기 ────────────────────────────────────────────────────────
   // 시트에 그대로 붙이는 세팅 일예산 열 — 붙여넣은 표의 줄 순서 · 빈 줄 유지
+  // 복사는 첫 데이터 행부터 마지막 광고 행까지만. 그 아래 빈 줄과 TOTAL 합계표까지 넣으면 시트의 합계 수식이 숫자로 덮인다
+  function pasteSpan(T) { const l = T.rows.filter(r => r.scope), last = Math.max(...(l.length ? l : T.rows).map(r => r.line)), top = +T.rows[0].id.replace(/\D/g, '') - T.rows[0].line; return { n: last + 1, from: top, to: top + last }; }
   function sheetColumn(T, ck, allDays) {
     const i0 = T.sheet.days.indexOf(T.apply);
-    return sheetCells(T, ck, T.sheet.days.slice(i0, allDays ? undefined : i0 + T.span).map((_, j) => i0 + j)).map(l => l.join('\t')).join('\n');
+    return sheetCells(T, ck, T.sheet.days.slice(i0, allDays ? undefined : i0 + T.span).map((_, j) => i0 + j)).slice(0, pasteSpan(T).n).map(l => l.join('\t')).join('\n');
   }
   // 하루치 열 하나
-  const dayColumn = (T, ck, n) => sheetCells(T, ck, [T.sheet.days.indexOf(n)]).map(l => l[0]).join('\n');
+  const dayColumn = (T, ck, n) => sheetCells(T, ck, [T.sheet.days.indexOf(n)]).slice(0, pasteSpan(T).n).map(l => l[0]).join('\n');
   // 예산시트와 같은 표(제목 줄부터, 행 · 열 순서 그대로)에서 적용 기간의 세팅 칸만 조정 금액으로 바꾼 것
   // 시트에 넣는 금액은 쉼표 없는 숫자로 쓴다. '50,000'은 글자로 들어가 합계 수식에서 빠질 수 있다
   const num = v => String(Math.round(v)), plain = v => (/^\s*-?\d{1,3}(,\d{3})+(\.0+)?\s*$/.test(v) ? v.replace(/[,\s]|\.0+\s*$/g, '') : v);
@@ -1738,7 +1740,7 @@
     return out;
   }
 
-  const api = { DEF, HKIND, HST, HTG, parseHist, parseReply, isReply, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, weekShaped, offHold, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, HKIND, HST, HTG, parseHist, parseReply, isReply, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, weekShaped, offHold, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, pasteSpan, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
