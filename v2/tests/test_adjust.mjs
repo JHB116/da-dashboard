@@ -792,3 +792,35 @@ test('판단 원칙: 새 문장은 한 번씩만, 지운 문장은 없다', () =
   for (const s of ['2배까지로', '일괄 2배', '매출이 있어도 OFF', '집행 2일이 지나고', '존댓말', '의견 요지']) assert.equal(n(B, s) + n(E, s), 0, s);
   const b = '합계를 한도에 맞추는 것이 먼저다. 효율이 떨어질 것을 걱정해 한도를 남기지 않는다.', e = '한도를 다 채우지 않아도 된다. 전체 합산 ROAS 900%에 가까워지도록 정한다.'; assert.deepEqual([n(B, b), n(B, e), n(E, b), n(E, e)], [1, 0, 0, 1]);
 });
+// ── 타겟 · 소재 변경 이력 ──
+const hx = (o, i = 0) => ({ id: 'h' + i, n: i, req: '2026-12-21', app: '', gid: '', pno: '', name: '', media: '', product: '', tg: '', kind: '소재', text: '소재 교체', st: '요청', ...o });
+const hmap = l => Object.fromEntries(l.map((x, i) => ['h' + i, hx(x, i)]));
+test('변경 이력 붙여넣기: 8칸 · 제목 줄 · 탭, 못 읽는 줄과 겹치는 줄', () => {
+  const t = '모두 요청일은 2026-12-20\n열: 광고그룹ID | 기획전번호 | 매체 | 지면 | 타겟구분 | 구분 | 변경 내용 | 상태\n\n1003 | 900001 | 카카오 | 비즈보드 | ADID | 타겟 | 30~49세 → 45세 이상 | 요청\n- | 900001 | 인스타그램 | 이미지 | - | 소재 | 소재 교체 | 대기\n1004 | 900002 | 카카오 | 비즈보드 | ADID | 입찰 | 단가 인상 | 요청';
+  const z = A.parseHist(t, { req: '2026-12-22' }); assert.equal(z.items.length, 2); assert.match(z.bad[0].why, /구분 '입찰'/);
+  assert.deepEqual([z.items[0].req, z.items[0].app, z.items[0].gid, z.items[0].tg, z.items[1].gid, z.items[1].tg], ['2026-12-20', '', '1003', 'ADID', '', '']);
+  assert.deepEqual([A.parseHist(t, { req: '2026-12-22', have: z.items }).items.length, A.parseHist(t, { req: '2026-12-22', have: z.items }).dup], [0, 2]);
+  const h = A.parseHist('상태\t변경 내용\t구분\t지면\t매체\t기획전 번호\t적용일\n적용\t소재 교체\t소재\t모먼트\t카카오\t900001\t12/19', { req: '2026-12-22' }).items[0]; assert.deepEqual([h.app, h.product, h.st], ['2026-12-19', '디스플레이', '적용']);
+});
+test('변경 이력 연결: 광고그룹ID → 기획전 · 매체 · 지면 · 타겟, 여러 행이면 고르게 한다', () => {
+  const at = o => { const q = build({ hist: hmap([o]) }).hist[0]; return [q.row ? q.row.gid || q.row.product : null, q.cand.length]; };
+  const p = { pno: '900001', media: '카카오', product: '디스플레이' };
+  assert.deepEqual(at({ gid: '1003' }), ['1003', 0]); assert.deepEqual(at({ ...p, gid: '777', tg: '관심사' }), ['1002', 0]); assert.deepEqual(at({ ...p, tg: 'ADID' }), ['1001', 0]);
+  assert.deepEqual(at(p), [null, 2]); assert.deepEqual(at({ ...p, tg: 'E' }), [null, 0]); assert.deepEqual(at({ pno: '900003', media: '카카오', product: '디스플레이', tg: 'E' }), [null, 2]);
+  assert.deepEqual(at({ pno: '900001', media: '인스타그램', product: '이미지' }), ['이미지', 0]); assert.deepEqual(at({ ...p, pin: { gid: '1002', key: '' } }), ['1002', 0]);
+  const m = A.mergeStore({ hist: hmap([{ ts: 1, text: '옛것' }, { ts: 5, del: true }]) }, { hist: hmap([{ ts: 3, text: '새것' }, { ts: 2 }]) }); assert.equal(m.hist.h0.text, '새것'); assert.ok(m.hist.h1.del);
+});
+test('변경 이력: 전후 실적은 적용일 당일을 빼고, 오늘 적용한 행은 OFF 누락에서 뺀다', () => {
+  const T = build({ hist: hmap([{ gid: '1003', app: '2026-12-18', st: '적용' }, { gid: '1002', app: '2026-12-21', st: '적용' }, { gid: '1004', kind: '타겟' }, { gid: '2002', st: '대기', text: '타겟 추가' }, { gid: '1001', st: '취소' }]) }), by = g => T.scope.find(r => r.gid === g), r = by('1003');
+  const s = A.histStat(T, r, r.hist[0]), d = (a, b) => A.daily(T, r.idx, 'all').filter(x => x.n >= C.dnum(a) && x.n <= C.dnum(b)).reduce((z, x) => z + x.o.cost, 0);
+  assert.equal(s.before.days, 7); assert.equal(s.before.cost, d('2026-12-11', '2026-12-17')); assert.equal(s.after.cost, d('2026-12-19', '2026-12-21')); assert.equal(s.after.days, 3);
+  assert.equal(A.histStat(T, by('1002'), by('1002').hist[0]).after, null); assert.match(A.histText(by('1002'), A.histStat(T, by('1002'), by('1002').hist[0]).before), /^7일 · 광고비 .* · ROAS .* · CTR .* · CPUV .* · 가입CPA /);
+  const p = A.prompt(T), sec = (a, b) => p.slice(p.indexOf(a), p.indexOf(b, p.indexOf(a) + 5));
+  const h = sec('## 타겟 · 소재 변경 이력', '\n\n'); assert.match(h, new RegExp(`${r.id}\\|12/18\\(금\\)\\|소재\\|소재 교체\\|7일 · `)); assert.match(h, new RegExp(`${by('1002').id}\\|.*\\|아직 없음`)); assert.match(h, new RegExp(`${by('1004').id}\\|적용일 미확인\\(12/21\\(월\\) 요청\\)\\|타겟\\|소재 교체\\|-\\|-`)); assert.ok(!h.includes('타겟 추가') && !h.includes(by('1001').id + '|'));
+  assert.match(sec('## 결정할 변경', '\n\n'), new RegExp(`${by('2002').id}\\|900002`)); assert.match(p, /\|상태\|변경\|/); assert.match(p, new RegExp(`\\n${r.id}\\|.*\\|집행중\\|12/18 소재\\|`)); assert.match(p, new RegExp(`\\n${by('2002').id}\\|.*\\|집행중\\|-\\|`));
+  assert.doesNotMatch(A.prompt(build({ hist: hmap([{ gid: '1003', req: '2026-12-01' }]) })), /## 타겟 · 소재 변경 이력/);
+  // 같은 행 · 같은 실적에서 적용일만 다르게
+  const w = (o, st = { z: { s: 'ok' } }) => { const q = build({ ...(o ? { hist: hmap([{ gid: '1004', ...o }]) } : {}), params: { low: 9999 } }); return A.check(q, null, st).warns; }, off = l => (l.find(x => /^OFF 누락/.test(x)) || '').includes(by('1004').id + '(');
+  assert.ok(off(w())); assert.ok(!off(w({ app: '2026-12-22', st: '적용' }))); assert.ok(off(w({ app: '2026-12-21', st: '적용' }))); assert.ok(off(w({ app: '' }))); assert.ok(off(w({ app: '2026-12-22', st: '취소' })));
+  assert.ok(w({ app: '2026-12-22', st: '적용' }, { [by('1004').id]: { s: 'ok', v: 0 } }).some(x => /바꾼 행인데 OFF/.test(x)));
+});

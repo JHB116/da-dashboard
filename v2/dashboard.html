@@ -364,6 +364,8 @@ header.top .btn.drop-hot{background:var(--mint);border-color:var(--mint);color:#
 .ad .ad2 th.hot{background:#FDE68A!important}.ad .ad2 th.hot b{color:#78350F}.ad .ad2 td.hot,.ad .ad2 tr:nth-child(even) td.hot{background:#FEF3C7!important;font-size:13.5px;color:#78350F}
 .ad .ad2 td.up,.ad .ad2 input.up{color:#C2410C;font-weight:700}.ad .ad2 td.dn,.ad .ad2 input.dn{color:#1D4ED8;font-weight:700}
 .ad .grid tr.chg td{background-color:#f3f8fe}
+.ad .grid.hx td input,.ad .grid.hx td select,.ad .grid.hx td textarea{font:inherit;font-size:12.5px;padding:3px 5px;border:1px solid var(--axis);border-radius:6px;background:var(--surface);color:var(--ink)}.ad .grid.hx td{text-align:left}
+.ad .ad2 td.hxk{text-align:left;white-space:normal}.ad .hxt{border-collapse:collapse;width:auto}.ad .hxt th,.ad .hxt td{position:static!important;padding:3px 12px 3px 0!important;text-align:left!important;border:0!important;background:none!important;height:auto;font-size:12px;vertical-align:top;white-space:normal;max-width:320px}
 .ad .seg button{padding:3px 9px;font-size:12px}
 .ad .grid .seg{display:inline-flex;flex-wrap:nowrap}
 .ad .tile .neg b{color:var(--neg)}
@@ -2106,7 +2108,7 @@ function adBuild() {
   adCk = AJ.check(adT, adAns, adSt());
 }
 let adNext = null;
-const adOpt = (apply, to) => ({ mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay(), codes: AD.codes && AD.codes.map } : null, own: (AD.days[apply] || {}).own, params: AD.params && AD.params.v, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
+const adOpt = (apply, to) => ({ hist: AD.hist, mix: AD.mix, apply, to, today: (AD.days[adNowDay()] || {}).now ? { ...AD.days[adNowDay()].now, date: adNowDay(), codes: AD.codes && AD.codes.map } : null, own: (AD.days[apply] || {}).own, params: AD.params && AD.params.v, ...adMode(apply), logs: Object.entries(AD.days).filter(([, v]) => v.log).map(([date, v]) => ({ date, items: v.log })) });
 const adSimilar = () => cache.adSim || (cache.adSim = AJ.similarFinder(R));
 const adPrompt = () => AJ.prompt(adT, { principles: adPrinciples(), memo: adDay().memo, agency: adDay().agency, agMap: adDay().agMap, similar: adSimilar() });
 const adPct = v => (v == null || !isFinite(v) ? '–' : Math.round(v) + '%');
@@ -2138,7 +2140,8 @@ function renderAdjust(main) {
   if (adErr) h += `<p class="neg">${esc(adErr)}</p>`;
   h += `<div class="ad-in" style="margin-top:8px"><div><label for="adMemo">오늘 메모 (Claude가 우선 반영)</label><textarea id="adMemo" rows="2" placeholder="예: 우먼윈터세일은 수요일 종료, 골프는 재고가 적어 증액 안 함">${esc(d.memo || '')}</textarea></div>
     <div><label for="adAgency">대행사 코멘트 (Claude가 숫자로 확인해 답변)</label><textarea id="adAgency" rows="4" placeholder="대행사가 보낸 메일이나 메신저 내용을 그대로 붙여넣으세요. 조정안 표의 행마다 나눠 붙입니다">${esc(d.agency || '')}</textarea></div></div></div></section>`;
-  if (T) h += adSummary(T) + adAlerts(T) + adClaude(d) + adTable(T, st) + adIdeas(T, st) + adExport(T, d);
+  h += T ? '' : adHist(null);
+  if (T) h += adSummary(T) + adAlerts(T) + adClaude(d) + adTable(T, st) + adHist(T) + adIdeas(T, st) + adExport(T, d);
   const open = [...main.querySelectorAll('.ad details[open]>summary')].map(x => x.textContent);
   main.innerHTML = h + '</div>';
   main.querySelectorAll('.ad details>summary').forEach(x => { if (open.includes(x.textContent)) x.parentElement.open = true; });
@@ -2291,7 +2294,7 @@ function adTable(T, st) {
   };
   const tr = r => {
     const a = adAns && adAns.rows.get(r.id), can = r.state === 'run' || r.state === 'off', hs = hist.get(r.id), L = Object.fromEntries(HEAD.map(([h]) => [h, DAYS[h](r)])), ed = st[r.id] || {};
-    const note = `${r.sig.length ? `<span class="sub">신호: ${esc(r.sig.join(', '))}</span>` : ''}${hs ? `<span class="sub">${esc(hs.date.slice(5))} 조정: ${esc(hs.what)}</span>` : ''}${adLk(r)}`;
+    const note = `${r.sig.length ? `<span class="sub">신호: ${esc(r.sig.join(', '))}</span>` : ''}${hs ? `<span class="sub">${esc(hs.date.slice(5))} 조정: ${esc(hs.what)}</span>` : ''}${adHistTag(r)}${adLk(r)}`;
     const amt = v => (v ? adWon(v) : 'OFF'), col = (h, x, j) => {
       const v = L[h] && L[h][x.i], p = L.now[x.i], c = v == null || v === p ? '' : v > p ? 'up' : 'dn', none = !v && !p && r.state !== 'off';
       if (h === 'set' && can && !(r.fixed && none && x.n > T.apply)) return `<td class="${avgW.set ? '' : 'bl '}gs"><input type="text" inputmode="numeric" class="won ${c}" data-ad-v="${r.id}" data-dt="${x.iso}" value="${amt(v)}" aria-label="${r.id} ${AJ.md(x.n)} 조정 금액"></td>`;
@@ -2301,7 +2304,7 @@ function adTable(T, st) {
     return `<tr class="${adCk.chg.has(r.id) ? 'chg' : ''}"><td class="lt">${esc(r.src)}</td><td class="lt">${esc(r.product)}</td><td class="lt">${esc(r.pno || '–')}</td><td class="nm2 fz" data-rk="${esc([r.id, r.src, r.product, r.pno, r.name, r.grp].join(RK_SEP))}">${tw(r.key)}<span class="ad-id">${r.id}</span>${esc(r.name || r.grp)}${note}</td><td class="lt gp">${esc(r.grp)}</td>${adTg(r)}
       <td>${{ run: '집행중', off: '꺼짐', wait: '예정', done: '종료' }[r.state]}${r.fixed ? '<span class="sub">총액 고정</span>' : ''}${r.dated ? '<span class="sub">날짜별 금액</span>' : ''}</td>${hasC ? adCmtCell(r, cm, left) : ''}
       ${HEAD.map(([h]) => (h === 'set' ? avg : '') + ds.map((x, j) => col(h, x, j)).join('')).join('')}
-      ${today([r])}${adAns ? `<td class="wr bl">${a ? `<b>${esc(a.action)}</b>${ed.v != null || ed.d ? ' <span class="hint">(직접 고침)</span>' : ''} ${esc(a.reason)}${a.effect ? ` <span class="hint">기대 효과: ${esc(a.effect)}</span>` : ''}${a.conf ? ` <span class="hint">확신 ${esc(a.conf)}</span>` : ''}${adEv(a.ev)}` : `<span class="hint">${{ wait: '집행 예정이라 묻지 않은 행', done: '이번 주 집행이 끝나 묻지 않은 행' }[r.state] || 'Claude 답에 없는 행. 지금 금액 유지'}</span>`}</td>` : ''}${cells(r.idx, [r])}</tr>${kids(r.key, r.idx, [r])}`;
+      ${today([r])}${adAns ? `<td class="wr bl">${a ? `<b>${esc(a.action)}</b>${ed.v != null || ed.d ? ' <span class="hint">(직접 고침)</span>' : ''} ${esc(a.reason)}${a.effect ? ` <span class="hint">기대 효과: ${esc(a.effect)}</span>` : ''}${a.conf ? ` <span class="hint">확신 ${esc(a.conf)}</span>` : ''}${adEv(a.ev)}` : `<span class="hint">${{ wait: '집행 예정이라 묻지 않은 행', done: '이번 주 집행이 끝나 묻지 않은 행' }[r.state] || 'Claude 답에 없는 행. 지금 금액 유지'}</span>`}</td>` : ''}${cells(r.idx, [r])}</tr>${adHo.has(r.key) && r.hist.length ? `<tr class="kid"><td colspan="3"></td><td class="fz">변경 이력 ${r.hist.length}건</td><td class="hxk" colspan="${4 + avgW.set + (hasC ? 1 : 0) + ds.length * HEAD.length + 6 + (adAns ? 1 : 0) + ms.length + 1}">${adHistOf(T, r)}</td></tr>` : ''}${kids(r.key, r.idx, [r])}`;
   };
   const daySum = rs => HEAD.map(([h]) => (h === 'set' && avgW.set ? `<td class="bl"><b>${adWon(ds.reduce((a, x) => a + rs.reduce((b, r) => b + adCk.days.get(r.id)[x.i], 0), 0) / ds.length)}</b></td>` : '') + ds.map((x, j) => { const l = rs.map(r => DAYS[h](r)).filter(Boolean); return `<td${dc(h === 'set' ? avgW.set : j)}><b>${l.length ? adWon(l.reduce((a, d) => a + d[x.i], 0)) : '–'}</b></td>`; }).join('')).join('');
   const one = (t, sub = '', c = '', tip = '') => `<th rowspan="2" class="${c}"${tip ? ` title="${tip}"` : ''}><b>${t}</b>${sub}</th>`;
@@ -2310,6 +2313,74 @@ function adTable(T, st) {
     <div class="bar2"><button class="btn" data-ad="clear">고친 금액 되돌리기</button><button class="btn" data-ad="xall">${adExp.size ? '일자별 모두 접기' : '일자별 모두 펼치기'}</button><label class="field">실적 기간 <select id="adSpan">${AJ.SPANS.map(([v, n]) => `<option value="${v}"${v === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label><span class="hint">${d1 < from ? '아직 실적이 없는 기간입니다' : `${AJ.md(from)}~${AJ.md(d1)}`} · 표를 옆으로 밀면 모든 지표가 나옵니다</span>${AD.mix ? '' : '<button class="btn" data-ad="gomix">타겟팅 보려면 미디어믹스 링크 넣기</button>'}</div>${adCmtList(T, cm)}
     ${[...new Set(T.scope.map(r => r.media))].map(m => { const rs = rows.filter(r => r.media === m); const wide = cm.filter(x => x.wide && (x.wide.media.length ? x.wide.media.includes(m) : AJ.PRODUCTS.some(p => p[0] === m && x.wide.product.includes(p[1])))); return rs.length ? `<div class="grp">${m}</div>${wide.map(x => `<p style="margin:0 0 6px"><b>대행사 · ${esc(x.wide.product.length ? x.wide.product.join(', ') : m)} 전체</b> ${esc(x.text)}</p>`).join('')}<div class="card tbl-wrap"><table class="grid ad2" data-ht="ad-${m}"><thead>${head}</thead><tbody><tr class="tot"><td></td><td></td><td></td><td class="fz">${tw('sum-' + m)}<b>${m} 합계</b></td>${'<td></td>'.repeat(hasC ? 5 : 4)}${daySum(rs)}${today(rs)}${adAns ? '<td class="bl"></td>' : ''}${cells([...new Set(rs.flatMap(r => r.idx))], rs, true)}</tr>${kids('sum-' + m, [...new Set(rs.flatMap(r => r.idx))], rs)}${rs.map(tr).join('')}</tbody></table></div>` : ''; }).join('')}</section>`;
 }
+// ── 타겟 · 소재 변경 이력 ── AD.hist = {id: 한 건}. 날짜 · 주차와 상관없이 남고 백업에도 담긴다
+const adHo = new Set(), adHs = new Set();      // 표에서 이력을 펼친 행 · 이력 목록에서 고른 건
+let adHf = 'all', adHp = false, adHu = [], adHb = [];      // 보기 · 붙여넣기 칸 · 방금 지운 건 · 읽지 못한 줄
+const adHl = () => Object.values(AD.hist || {}).filter(x => !x.del);
+const adHd = d => (d ? `${+d.slice(5, 7)}/${+d.slice(8)}` : '');
+function adHistTag(r) {
+  if (!r.hist.length) return ''; const c = AJ.lastChange(r), w = r.hist.filter(x => x.st === '대기').length;
+  return `<span class="sub"><button class="lnk" style="padding:0" data-hx-row="${esc(r.key)}" aria-expanded="${adHo.has(r.key)}">${c ? esc(c.text) : w ? '결정 대기' : '변경 이력'}</button>${[c && c.un ? '적용일 미확인' : '', c && w ? `결정 대기 ${w}건` : ''].filter(Boolean).map(x => ' · ' + x).join('')}</span>`;
+}
+const adHistOf = (T, r) => `<table class="hxt"><thead><tr><th>적용일</th><th>구분</th><th>변경 내용</th><th>상태</th><th>변경 전 (최대 7일)</th><th>변경 후 (어제까지)</th></tr></thead><tbody>${r.hist.map(x => { const s = AJ.histStat(T, r, x); return `<tr><td>${x.app ? adHd(x.app) : `미확인<span class="sub">${adHd(x.req)} 요청</span>`}</td><td>${esc(x.kind)}</td><td>${esc(x.text)}</td><td>${esc(x.st)}</td><td>${s ? esc(AJ.histText(r, s.before)) : '–'}</td><td>${s ? esc(AJ.histText(r, s.after)) : '–'}</td></tr>`; }).join('')}</tbody></table>`;
+function adHist(T) {
+  const all = T ? T.hist : adHl().map(x => ({ ...x, cand: [] })), need = x => T && !x.row, F = { all: ['전체', () => true], need: ['행 확인 필요', need], noapp: ['적용일 미확인', x => !x.app && x.st !== '취소' && x.st !== '대기'], wait: ['결정 대기', x => x.st === '대기'] }, l = all.filter((F[adHf] || F.all)[1]);
+  for (const id of [...adHs]) if (!l.some(x => x.id === id)) adHs.delete(id);
+  const o = (v, s) => `<option value="${esc(v)}"${v === s ? ' selected' : ''}>${esc(v || '–')}</option>`, sel = (x, f, vs, n) => `<select data-hx="${x.id}" data-f="${f}" aria-label="${n}">${(vs.includes(x[f] || '') ? vs : [...vs, x[f]]).map(v => o(v, x[f] || '')).join('')}</select>`, inp = (x, f, w, n, ph = '') => `<input type="text" data-hx="${x.id}" data-f="${f}" value="${esc(x[f] || '')}" placeholder="${esc(ph)}" style="width:${w}px" aria-label="${n}">`, day = (x, f, n) => `<input type="date" data-hx="${x.id}" data-f="${f}" value="${x[f] || ''}" aria-label="${n}">`;
+  const nm = r => `${r.id} ${r.product} · ${r.name || r.grp}${AJ.rowTg(r) ? ` (${AJ.rowTg(r)})` : ''}`, many = x => x.cand.length > 1;
+  const row = x => (!T ? '<span class="hint">예산시트를 받으면 연결합니다</span>' : `<select data-hx="${x.id}" data-f="pin" aria-label="연결할 행" style="max-width:230px">${x.row ? `<option value="" selected>${esc(nm(x.row))}</option>` : `<option value="" selected>${x.cand.length ? '행을 골라 주세요' : '맞는 행 없음'}</option>`}${x.pin ? '<option value="-">자동으로 연결</option>' : ''}${x.cand.length ? `<optgroup label="후보">${x.cand.map(r => `<option value="${esc(r.key)}">${esc(nm(r))}</option>`).join('')}</optgroup>` : ''}<optgroup label="${x.cand.length ? '다른 행' : '행 고르기'}">${T.scope.filter(r => r !== x.row && !x.cand.includes(r)).map(r => `<option value="${esc(r.key)}">${esc(nm(r))}</option>`).join('')}</optgroup></select>${x.row ? (x.how === 'ID' ? '' : `<span class="sub">${x.how === '직접 고름' ? '직접 고름' : x.gid ? '광고그룹ID가 시트에 없어 기획전 · 지면 · 타겟으로 연결' : '기획전 · 지면 · 타겟으로 연결'}</span>`) : `<span class="sub neg">${many(x) ? `맞는 행이 ${x.cand.length}개` : x.cand.length ? '타겟구분이 비어 있음' : x.kind === '신규' ? '시트에 행이 생기면 자동으로 연결' : '시트에서 찾지 못함'}</span>`}`);
+  const pr = ['카카오', '네이버', '인스타그램'], pl = m => ['', ...AJ.PRODUCTS.filter(p => !m || p[0] === m).map(p => p[1])];
+  const tb = l.length ? `<div class="card tbl-wrap" style="max-height:460px"><table class="grid hx" data-ht="adhist"><thead><tr><th><input type="checkbox" id="adHxAll"${l.every(x => adHs.has(x.id)) ? ' checked' : ''} aria-label="모두 고르기"></th>${['연결된 행', '요청일', '적용일', '구분', '변경 내용', '상태', '광고그룹ID', '기획전번호', '기획전명', '매체', '지면', '타겟구분'].map(x => `<th class="lt"><b>${x}</b></th>`).join('')}</tr></thead><tbody>${l.map(x => `<tr><td><input type="checkbox" data-hx-pick="${x.id}"${adHs.has(x.id) ? ' checked' : ''} aria-label="고르기"></td><td class="lt">${row(x)}</td><td>${day(x, 'req', '요청일')}</td><td>${day(x, 'app', '적용일')}</td><td>${sel(x, 'kind', AJ.HKIND, '구분')}</td><td class="lt"><textarea rows="2" data-hx="${x.id}" data-f="text" aria-label="변경 내용" style="width:300px">${esc(x.text)}</textarea></td><td>${sel(x, 'st', AJ.HST, '상태')}</td><td>${inp(x, 'gid', 84, '광고그룹ID')}</td><td>${inp(x, 'pno', 70, '기획전번호')}</td><td>${inp(x, 'name', 140, '기획전명')}</td><td>${sel(x, 'media', ['', ...pr], '매체')}</td><td>${sel(x, 'product', pl(x.media), '지면')}</td><td>${sel(x, 'tg', ['', ...AJ.HTG], '타겟구분')}</td></tr>`).join('')}</tbody></table></div>` : `<div class="card pad hint">${all.length ? '이 보기에 맞는 이력이 없습니다' : '아직 적은 이력이 없습니다'}</div>`;
+  return `<section id="adHist" style="scroll-margin-top:60px"><div class="sec-h"><h2>타겟 · 소재 변경 이력</h2><span class="desc">${all.length}건${T ? ` · 행에 연결 ${all.filter(x => x.row).length}건` : ''} · 주차가 바뀌어도 남고 백업 파일에도 담깁니다</span></div>
+    <div class="bar2"><button class="btn" data-hxb="add">한 건 추가</button><button class="btn" data-hxb="paste" aria-expanded="${adHp}">여러 줄 붙여넣기</button><label class="field">보기 <select id="adHxF">${Object.entries(F).map(([k, [n, f]]) => `<option value="${k}"${k === adHf ? ' selected' : ''}>${n} ${all.filter(f).length}</option>`).join('')}</select></label>${adHu.length ? `<button class="btn" data-hxb="undo">지운 ${adHu.length}건 되돌리기</button>` : ''}</div>
+    ${adHp ? `<div class="card pad" style="margin-bottom:8px"><label class="ad-l" for="adHxT">한 줄에 한 건. 칸은 | 또는 탭으로 나눕니다</label><p class="hint" style="margin:0 0 6px">광고그룹ID | 기획전번호 | 매체 | 지면 | 타겟구분 | 구분 | 변경 내용 | 상태. 없는 칸은 -로 적습니다. 제목 줄을 함께 붙이면 다른 순서도 읽고, 이미 있는 이력은 다시 넣지 않습니다</p><textarea id="adHxT" rows="7"></textarea><div class="bar2"><label class="field">요청일 <input type="date" id="adHxR" value="${adReal()}"></label><button class="btn pri" data-hxb="put">이력에 추가</button></div></div>` : ''}
+    ${adHb.length ? `<div class="card pad warn" style="margin-bottom:8px"><b>읽지 못한 ${adHb.length}줄</b>${adHb.map(x => `<p style="margin:4px 0 0">${esc(x.line)}<br><span class="neg">${esc(x.why)}</span></p>`).join('')}</div>` : ''}
+    ${adHs.size ? `<div class="bar2"><b>${adHs.size}건 고름</b><label class="field">적용일 <input type="date" id="adHxA" value="${adReal()}"></label><button class="btn pri" data-hxb="app">적용일 넣기</button><button class="btn" data-hxb="noapp">적용일 비우기</button><label class="field">상태 <select id="adHxS">${AJ.HST.map(v => o(v, '적용')).join('')}</select></label><button class="btn" data-hxb="st">상태 바꾸기</button><button class="btn" data-hxb="del">삭제</button></div>` : '<p class="hint" style="margin:4px 0">왼쪽 칸을 여러 개 고르면 적용일과 상태를 한 번에 넣거나 지울 수 있습니다</p>'}${tb}</section>`;
+}
+async function adHxPut(m) {      // {id: 바꿀 값}. 적용일이 오늘이거나 지났으면 요청 · 대기를 적용으로 바꾼다
+  const h = { ...(AD.hist || {}) }, ts = Date.now();
+  for (const [id, p] of Object.entries(m)) { const x = { ...(h[id] || { id }), ...p, ts }; if (p.app && p.app <= adReal() && !p.st && ['요청', '대기'].includes(x.st)) x.st = '적용'; h[id] = x; }
+  AD.hist = h; if (!await adSave()) toast('브라우저 저장소를 쓸 수 없어 새로고침하면 이력이 사라집니다');
+}
+// 연결된 행에서 빈 칸을 채워 둔다. 다음 주에 광고그룹ID가 바뀌어도 기획전 · 지면 · 타겟으로 찾을 수 있게
+async function adHxFill() {
+  if (!adT) return; const m = {};
+  for (const x of adT.hist) if (x.row) { const r = x.row, p = {}, v = { gid: r.gid, pno: r.pno, name: r.name || r.grp, media: r.media, product: r.product, tg: AJ.rowTg(r) }; for (const k in v) if (!x[k] && v[k]) p[k] = v[k]; if (Object.keys(p).length) m[x.id] = p; }
+  if (Object.keys(m).length) await adHxPut(m);
+}
+const adHxDone = async msg => { try { adBuild(); await adHxFill(); } catch (e) { /* 시트가 없거나 다른 주차면 연결만 건너뛴다 */ } if (msg) toast(msg); adLater(); };
+const adHxNew = l => { let n = Math.max(0, ...Object.values(AD.hist || {}).map(x => x.n || 0)); return Object.fromEntries(l.map(x => { const id = `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}${++n}`; return [id, { ...x, id, n }]; })); };
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t || S.page !== 'adjust' || !R) return; const ds = t.dataset, ids = [...adHs], every = p => Object.fromEntries(ids.map(id => [id, p]));
+  if (ds.hxRow) { adHo.has(ds.hxRow) ? adHo.delete(ds.hxRow) : adHo.add(ds.hxRow); render(true); return; }
+  switch (ds.hxb) {
+    case 'add': adHf = 'all'; await adHxPut(adHxNew([{ req: adReal(), app: '', gid: '', pno: '', name: '', media: '', product: '', tg: '', kind: '타겟', text: '', st: '요청' }])); render(true); { const x = adHl().sort((a, b) => b.n - a.n)[0], i = document.querySelector(`[data-hx="${x.id}"][data-f="text"]`); if (i) { i.scrollIntoView({ block: 'center' }); i.focus({ preventScroll: true }); } } return;
+    case 'paste': adHp = !adHp; adHb = []; render(true); return;
+    case 'put': {
+      const z = AJ.parseHist($id('adHxT').value, { req: $id('adHxR').value || adReal(), ref: adReal(), have: adHl() }); adHb = z.bad;
+      if (!z.items.length && !z.bad.length && !z.dup) { toast('읽을 줄이 없습니다. 칸을 | 또는 탭으로 나눠 주세요'); return; }
+      if (z.items.length) { await adHxPut(adHxNew(z.items)); adHf = 'all'; } if (!z.bad.length) adHp = false;
+      await adHxDone(`${z.items.length}건을 넣었습니다${z.dup ? `. 이미 있는 ${z.dup}건은 건너뛰었습니다` : ''}${z.bad.length ? `. ${z.bad.length}줄은 읽지 못했습니다` : ''}`); return;
+    }
+    case 'app': { const v = $id('adHxA').value; if (!v) { toast('적용일을 골라 주세요'); return; } await adHxPut(every({ app: v })); adHs.clear(); await adHxDone(`${ids.length}건에 적용일 ${adHd(v)}을 넣었습니다`); return; }
+    case 'noapp': await adHxPut(every({ app: '' })); adHs.clear(); await adHxDone(`${ids.length}건의 적용일을 비웠습니다`); return;
+    case 'st': await adHxPut(every({ st: $id('adHxS').value })); adHs.clear(); await adHxDone(`${ids.length}건의 상태를 바꿨습니다`); return;
+    case 'del': adHu = ids; await adHxPut(every({ del: true })); adHs.clear(); await adHxDone(`${ids.length}건을 지웠습니다`); return;
+    case 'undo': await adHxPut(Object.fromEntries(adHu.map(id => [id, { del: false }]))); adHu = []; await adHxDone('지운 이력을 되돌렸습니다'); return;
+  }
+});
+document.addEventListener('change', async e => {
+  const t = e.target, ds = t.dataset; if (S.page !== 'adjust' || !R) return;
+  if (t.id === 'adHxF') { adHf = t.value; render(true); }
+  else if (t.id === 'adHxAll') { document.querySelectorAll('[data-hx-pick]').forEach(x => (t.checked ? adHs.add(x.dataset.hxPick) : adHs.delete(x.dataset.hxPick))); render(true); }
+  else if (ds.hxPick) { t.checked ? adHs.add(ds.hxPick) : adHs.delete(ds.hxPick); render(true); }
+  else if (ds.hx) {
+    const x = (AD.hist || {})[ds.hx], f = ds.f; if (!x) return; let p;
+    if (f === 'pin') { const r = adT && adT.scope.find(q => q.key === t.value); if (!r && t.value !== '-') return; p = { pin: r ? { gid: r.gid, key: r.key } : null }; }
+    else { p = { [f]: t.value.trim() }; if (['gid', 'pno', 'media', 'product', 'tg'].includes(f)) p = { [f]: AJ.histNorm({ ...x, ...p })[f], pin: null }; if (f === 'media' && p.media && !AJ.PRODUCTS.some(q => q[0] === p.media && q[1] === x.product)) p.product = ''; }
+    await adHxPut({ [ds.hx]: p }); await adHxDone('');
+  }
+});
 // 로우와 이어지지 않았거나 다른 방법으로 이은 행의 설명
 const adLk = r => (r.hint ? `<span class="sub neg">로우와 연결 안 됨: ${esc(r.hint)}</span>` : r.via === 'name' ? '<span class="sub">로우에 이 기획전번호가 없어 같은 이름 그룹의 실적으로 보여 줍니다</span>' : r.via === 'pno' ? '<span class="sub">로우의 비용출처가 시트와 달라 기획전번호로 이었습니다' + (r.fixed ? `. 시트대로 ${esc(r.src)}으로 계산합니다` : '') + '</span>' : '') + (r.mates ? `<span class="sub"><b>${r.mates.map(q => q.id).join(' + ')} 실적이 섞여 있습니다.</b> 이 행의 실적에는 옆 그룹 것이 들어 있고, 소진율은 합친 세팅 ${adWon(r.mixY.set)} · 합친 소진 ${adWon(r.mixY.cost)} 기준입니다.${r.mixY.names.length ? ` 나누지 못한 로우: ${esc(r.mixY.names.slice(0, 3).join(', '))}` : ''}</span>` : '');
 const adTg = r => `<td class="tg">${r.tgt ? `${esc(r.tgt.text)}<span class="sub">${esc(r.tgt.how === '미디어믹스' ? r.tgt.week : `${r.tgt.how} ${r.tgt.week}`)}</span>` : '–'}</td><td class="lt">${esc((r.tgt && r.tgt.opt) || '–')}</td>`;
@@ -3200,13 +3271,14 @@ function render(keepScroll) {
   clearRows();
   const y = window.scrollY, main = $id('main');
   // 캠페인 조정은 칸을 고칠 때마다 다시 그리므로 표의 스크롤 자리와 입력하던 칸을 그대로 둔다
-  const keep = keepScroll && S.page === 'adjust', act = document.activeElement, foc = keep && act && act.matches('table.ad2 input[data-dt]') ? avKey(act) : '';
+  const keep = keepScroll && S.page === 'adjust', act = document.activeElement, foc = keep && act && act.matches('table.ad2 input[data-dt]') ? avKey(act) : '', hfoc = keep && act && act.dataset && act.dataset.hx ? [act.dataset.hx, act.dataset.f] : null, hval = hfoc && act.value;
   const pos = keep ? [...main.querySelectorAll('table[data-ht]')].map(t => [t.dataset.ht, t.parentElement.scrollLeft, t.parentElement.scrollTop]) : [];
   try {
     PAGES[S.page](main);
     applyHidden(); fitSum(); avPaint();
     for (const [k, l, h] of pos) { const t = main.querySelector(`table[data-ht="${CSS.escape(k)}"]`); if (t) { t.parentElement.scrollLeft = l; t.parentElement.scrollTop = h; } }
     if (foc) { const i = avFind(foc); if (i) { i.focus({ preventScroll: true }); i.select(); } }
+    if (hfoc) { const i = main.querySelector(`[data-hx="${hfoc[0]}"][data-f="${hfoc[1]}"]`); if (i) { if (/text/.test(i.type)) i.value = hval; i.focus({ preventScroll: true }); } }
   } catch (e) {
     console.error(e);
     // 어디서 났는지 알 수 있게 함수 이름 · 줄 번호를 같이 보여 준다 (화면을 캡처해 보내 주면 바로 찾을 수 있게)

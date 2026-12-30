@@ -31,6 +31,11 @@
 - 누적 광고비가 10만원 이상이면 이틀째라도 위 기준으로 OFF한다.
 - 판정ROAS ${DEF.low}% 이상이면서 효율이 낮은 행은 감액한다.
 - 표의 집행일수와 누적광고비는 어제까지의 값이다. 집행일수가 1이면 오늘이 이틀째, 2면 사흘째다. 새로 시작한 그룹은 이 기준이 다른 OFF 기준보다 먼저다.
+- 타겟 · 소재 변경의 적용일이 오늘인 행은 OFF하지 않는다. 다음 날부터는 다른 행과 같은 기준으로 판단한다.
+- 변경의 적용일이 미확인인 행은 OFF하기 전에 적용 여부를 확인하라고 reason에 적는다.
+- 변경 후 실적이 있으면 변경 전과 비교해 reason에 쓴다. 집행이 하루뿐이면 효과가 있다고 단정하지 않는다.
+- 이미 바꾼 타겟이나 소재를 같은 내용으로 다시 제안하지 않는다.
+- '결정할 변경'은 오늘 실적을 보고 진행할지 ideas에 적는다.
 - 신규고객확대는 ROAS가 아니라 가입CPA로 판단한다. 가입이 0이거나, 가입CPA가 기준을 넘고 매출도 0이면 OFF한다.
 - 위 OFF 기준보다 월요일 규칙(OFF 대신 최소 금액)과 L+DAY 규칙(최소 100,000원)이 먼저다.
 - 어제까지 집행 전이라 실적이 없는 행은 OFF 기준을 적용하지 않는다.
@@ -672,7 +677,7 @@
     T.segs = to > mEnd ? [seg(apply, mEnd, T), seg(mEnd + 1, to, opt.next)] : [seg(apply, to, T)];
     for (const r of scope) r.judge = judge(T, r);
     reference(T);
-    T.linked = linkReport(T); T.alerts = alerts(T);
+    linkHist(T, opt.hist); T.linked = linkReport(T); T.alerts = alerts(T);
     return T;
   }
 
@@ -1164,8 +1169,11 @@
     if (o.agency && o.agency.trim()) L.push('', '## 대행사 코멘트', '매체를 직접 운영하는 대행사가 보낸 의견이다. 그대로 따르지 말고 아래 숫자로 확인해서 판단한다. 메모와 어긋나면 메모가 먼저다. 표로 확인할 수 없는 말(심사 · 입찰 경쟁 · 소재 상태 등)은 확인할 수 없다고 적는다.', '의견마다 agency에 하나씩 답하고, 받아들이는 것은 rows나 ideas에도 넣는다.', '<코멘트>', o.agency.trim(), '</코멘트>', ...(ag => (ag.length ? ['', '의견은 기획전번호, 지면(모먼트=디스플레이), ADID/관심사/E(e영업)가 모두 맞는 행에만 연결한다. 하나라도 다르면 ids에 넣지 않고, 적혀 있지 않아 알 수 없으면 ids를 비우고 reply에서 어느 지면 · 타겟인지 묻는다.','줄 번호|자동으로 찾은 행|후보(붙이지 않음)|내용', ...ag] : []))(matchAgency(T, o.agency, o.agMap).map((x, i) => `C${i + 1}|${x.ids.join(' ') || '-'}${x.broad.length ? `(${x.broad.join(', ')} 표기가 없어 붙이지 않음)` : ''}|${x.cand.join(' ') || '-'}|${x.text.slice(0, 80)}`)));
     L.push('', '## 상품별 평균', '상품|비용출처|총결제ROAS7일|총결제ROAS28일|순결제ROAS28일|CTR7일|CPUV7일|가입CPA28일|첫구매CPA28일|광고비28일');
     for (const [k, a] of Object.entries(T.avg)) if (a.k28.cost > 0) { const [m, p, s] = k.split('|'); L.push([`${m} ${p || '전체'}`, s, pc(a.k7.roas), pc(a.k28.roas), pc(a.k28.nroas), a.k7.ctr == null ? '-' : a.k7.ctr.toFixed(2) + '%', won(a.k7.cpuv), won(a.k28.jcpa), won(a.k28.fcpa), won(a.k28.cost)].join('|')); }
-    L.push('', '## 그룹별 현황', 'id는 예산시트의 행 번호다. 설명과 reason에서도 이 번호(예: ' + (run[0] || { id: '6행' }).id + ')로 부른다.', ...(run.some(r => r.shaped) ? ['현재 = 적용 기간의 하루 평균 금액.'] : []), `id|매체상품|비용출처|기획전|이름|그룹|상태|${evs.join('|')}|참고안${T.segs.length > 1 ? `(${T.segs[0].m}월 / ${T.segs[1].m}월)` : ''}|신호`);
-    for (const r of run) L.push([r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', r.name, r.grp, r.state === 'off' ? '꺼짐' : r.fixed ? '총액고정' : '집행중', ...evs.map(k => { if (k === '소진율' && r.burnX) return '판단 제외'; const v = evNum(k, r); return v == null ? '-' : v; }), r.state === 'run' ? `${r.ref ? won(r.ref).replace(/,/g, '') : 'OFF'}${T.segs.length > 1 && !r.fixed ? ` / ${(z => (z ? won(z).replace(/,/g, '') : 'OFF'))(T.segs[1].row(r).ref)}` : ''}${r.why ? `(${r.why})` : ''}` : '-', [...r.sig, ...(r.chg ? [`${md(r.chg.n)} 세팅 변경 ${won(r.chg.from)}→${won(r.chg.to)}`] : []), ...(r.mates ? [`실적이 ${r.mates.map(q => q.id).join('+')}와 섞여 있음(소진율은 합친 기준)`] : []), ...(r.via === 'name' ? ['다른 기획전으로 돌던 같은 이름 그룹의 실적'] : []), ...(!r.idx.length && r.started ? ['로우 연결 안 됨'] : [])].join(', ') || '-'].join('|'));
+    L.push('', '## 그룹별 현황', 'id는 예산시트의 행 번호다. 설명과 reason에서도 이 번호(예: ' + (run[0] || { id: '6행' }).id + ')로 부른다.', ...(run.some(r => r.shaped) ? ['현재 = 적용 기간의 하루 평균 금액.'] : []), `id|매체상품|비용출처|기획전|이름|그룹|상태|변경|${evs.join('|')}|참고안${T.segs.length > 1 ? `(${T.segs[0].m}월 / ${T.segs[1].m}월)` : ''}|신호`);
+    for (const r of run) L.push([r.id, `${r.media} ${r.product}`, r.src, r.pno || '-', r.name, r.grp, r.state === 'off' ? '꺼짐' : r.fixed ? '총액고정' : '집행중', (c => (c ? c.text + (c.un ? '(적용일 미확인)' : '') : '-'))(lastChange(r)), ...evs.map(k => { if (k === '소진율' && r.burnX) return '판단 제외'; const v = evNum(k, r); return v == null ? '-' : v; }), r.state === 'run' ? `${r.ref ? won(r.ref).replace(/,/g, '') : 'OFF'}${T.segs.length > 1 && !r.fixed ? ` / ${(z => (z ? won(z).replace(/,/g, '') : 'OFF'))(T.segs[1].row(r).ref)}` : ''}${r.why ? `(${r.why})` : ''}` : '-', [...r.sig, ...(r.chg ? [`${md(r.chg.n)} 세팅 변경 ${won(r.chg.from)}→${won(r.chg.to)}`] : []), ...(r.mates ? [`실적이 ${r.mates.map(q => q.id).join('+')}와 섞여 있음(소진율은 합친 기준)`] : []), ...(r.via === 'name' ? ['다른 기획전으로 돌던 같은 이름 그룹의 실적'] : []), ...(!r.idx.length && r.started ? ['로우 연결 안 됨'] : [])].join(', ') || '-'].join('|'));
+    const hl = run.flatMap(r => r.hist.map(x => [r, x])), cell = v => String(v || '').replace(/\s*[|\n]\s*/g, ' / '), rec = hl.filter(([, x]) => x.st !== '취소' && x.st !== '대기' && T.apply - C.dnum(histOn(x) || '2000-01-01') <= 14);
+    if (rec.length) L.push('', '## 타겟 · 소재 변경 이력 (최근 14일)', '변경 전 = 적용일 전날까지 최대 7일, 변경 후 = 적용일 다음 날부터 어제까지. 적용일 당일은 뺐다. ROAS는 총결제. 적용일이 미확인이면 아래 날짜는 요청일이고 전후 실적을 계산하지 않았다.', '행|적용일|구분|변경 내용|변경 전 실적|변경 후 실적', ...rec.map(([r, x]) => { const s = histStat(T, r, x); return [r.id, x.app ? md(C.dnum(x.app)) : `적용일 미확인(${md(C.dnum(x.req))} 요청)`, x.kind, cell(x.text), s ? histText(r, s.before) : '-', s ? histText(r, s.after) : '-'].join('|'); }));
+    const dec = T.hist.filter(x => x.st === '대기'); if (dec.length) L.push('', '## 결정할 변경', '아직 진행하지 않고 결정을 기다리는 변경이다. 오늘 실적을 보고 진행할지 ideas에 적는다.', '행|기획전|지면|구분|변경 내용|요청일', ...dec.map(x => [x, x.row || {}]).map(([x, r]) => [r.id || '-', cell([x.pno || r.pno, x.name || r.name].filter(Boolean).join(' ')) || '-', [x.media || r.media, x.product || r.product, x.tg || (x.row ? rowTg(r) : '')].filter(Boolean).join(' '), x.kind, cell(x.text), x.req ? md(C.dnum(x.req)) : '-'].join('|')));
     const fr = v => (v && v.cost > 0 ? pc(v.trev / v.cost * 100) : '-'), fc = v => (v && v.none ? '당일 실적 없음' : v ? `${v.cost == null ? '-' : won(v.cost)}/${won(v.trev)}/${v.cost == null ? '-' : fr(v)}` : '-');
     L.push('', `## 예상 실적 (지금 세팅대로, 광고비/총결제거래액/총결제ROAS)`, `앞으로 쓸 돈은 최근 7일 ROAS로 번다고 본 값.`, `구분|${T.now ? `${md(T.D)} ${T.now.hour}시까지|` : ''}${md(T.D)} 마감 예상|이번 주 예상|${+C.iso(T.D).slice(5, 7)}월 예상|월 목표`);
     const fs = forecast(T, r => r.cur), all = fs.filter(x => x.total), addUp = k => (all.every(x => x[k]) ? { cost: all.every(x => x[k].cost != null) ? sum(all, x => x[k].cost) : null, trev: sum(all, x => x[k].trev) } : null);
@@ -1320,7 +1328,8 @@
     if (ans || Object.keys(st).length) {
       const run = T.scope.filter(r => r.state === 'run' || r.state === 'off'), m = r => res.mean.get(r.id), say = (t, l, f) => { if (l.length) res.warns.push(`${t}: ${l.map(f).join(', ')}`); }, nowOf = r => dayMean(T, r, res.plan.get(r.id)), sale = run.filter(r => r.src === '거래액확대' && r.judge != null && r.hasData);
       say(`증액 누락. 판정ROAS ${T.P.goal}% 이상인데 늘리지 않은 행`, sale.filter(r => r.state === 'run' && r.judge >= T.P.goal && T.segs.every(s => segMean(T, s, res.days.get(r.id)) <= segMean(T, s, res.plan.get(r.id)) + 0.5)), r => `${r.id}(${pc(r.judge)})`);
-      if (C.dow(T.apply) !== 1) say(`OFF 누락. 판정ROAS ${T.P.low}% 미만인데 켜 둔 행`, sale.filter(r => r.judge < T.P.low && m(r) > 0 && !r.lday && !fresh(r)), r => `${r.id}(${pc(r.judge)})`);
+      if (C.dow(T.apply) !== 1) say(`OFF 누락. 판정ROAS ${T.P.low}% 미만인데 켜 둔 행`, sale.filter(r => r.judge < T.P.low && m(r) > 0 && !r.lday && !fresh(r) && !r.chgToday), r => `${r.id}(${pc(r.judge)})`);
+      say('오늘 타겟 · 소재를 바꾼 행인데 OFF', run.filter(r => { const i = T.sheet.days.indexOf(T.apply); return r.chgToday && r.state === 'run' && !(res.days.get(r.id)[i] > 0); }), r => r.id);
       if (ans) say('행 누락. Claude 답에 없는 그룹', ans.lost, x => x);
       if (ans) say('날짜별 금액이 정해진 행인데 days 없이 금액만 바뀐 행(적힌 날마다 같은 금액으로 넣음)', run.filter(r => { const a = ans.rows.get(r.id), v = r.plan.filter((x, i) => x > 0 && T.sheet.days[i] >= T.apply); return r.dated && a && !a.days && a.budget > 0 && a.budget !== r.cur && !(st[r.id] || {}).d && v.some(x => x !== v[0]); }), r => r.id);
     }
@@ -1395,6 +1404,69 @@
   const JOSA = /(으로|에서|까지|부터|은|는|이|가|을|를|의|도|만|에|로|와|과|및)$/;
   const GENERIC = /^(기획전|시즌오프|디스플레이|비즈보드|스마트채널|홈피드|모먼트|카카오|네이버|인스타그램?|카탈로그|이미지|동영상|소재|타겟|타겟팅|캠페인|광고그룹|그룹|광고비|거래액|거래액확대|신규고객확대|신규고객|신규가입|브랜드|브랜드비용|구매|고객|고객사|장바구니|관심사|adid|roas|cpa|ctr|cpc|cvr|예산|일예산|증액|감액|유지|제안|요청|진행|교체|효율|전환|노출|클릭|세팅|여성|남성|여성의류|크리스마스|아울렛|페스타|세일|위크|12월|11월|1월)$/;
   const HELLO = /^(?=.{0,24}$)(안녕하세요|안녕하십니까|감사합니다|수고하세요|수고하십니다|고맙습니다|확인부탁드립니다|금일의견드립니다)/;
+  // ── 타겟 · 소재 변경 이력 ─────────────────────────────────────────
+  // 한 건 = {id, n(넣은 순서), req 요청일, app 적용일('' = 미확인), gid, pno, name, media, product 지면, tg 타겟구분, kind, text, st, pin: 화면에서 고른 행 {gid, key}, ts, del: 지운 것}
+  // 행 번호는 주차마다 바뀌므로 저장하지 않는다. 광고그룹ID → 기획전번호 + 매체 + 지면 + 타겟구분 순으로 그 주 시트의 행에 잇는다
+  const HKIND = ['타겟', '소재', '신규'], HST = ['요청', '적용', '대기', '취소'], HTG = ['ADID', '관심사', 'E'];
+  const HCOL = { 요청일: 'req', 적용일: 'app', 광고그룹id: 'gid', 그룹id: 'gid', 기획전번호: 'pno', 기획전명: 'name', 기획전: 'name', 매체: 'media', 지면: 'product', 상품: 'product', 상품명: 'product', 타겟구분: 'tg', 구분: 'kind', 변경내용: 'text', 내용: 'text', 상태: 'st' };
+  const H8 = ['gid', 'pno', 'media', 'product', 'tg', 'kind', 'text', 'st'], H11 = ['req', 'app', 'gid', 'pno', 'name', 'media', 'product', 'tg', 'kind', 'text', 'st'];
+  const rowTg = r => (r.src === 'e영업' ? 'E' : tgOf(r.grp) || tgOf(r.sub));
+  const histKey = x => [x.req, x.gid, x.pno, x.media, x.product, x.tg, x.kind, sq(x.text)].join('|');
+  function histDate(v, ref) {      // 2026-12-29 · 12/29 · 12.29(화). 해가 없으면 ref 에 가장 가까운 해
+    const m = /^(?:(\d{4}|\d{2})[-/.])?(\d{1,2})[-/.](\d{1,2})(?:\D*)$/.exec(sq(v)); if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return '';
+    const at = y => `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, r = C.dnum(ref), y = +ref.slice(0, 4), d = m[1] ? at(m[1].length === 2 ? '20' + m[1] : m[1]) : [y - 1, y, y + 1].map(at).sort((a, b) => Math.abs(C.dnum(a) - r) - Math.abs(C.dnum(b) - r))[0];
+    return C.iso(C.dnum(d)) === d ? d : '';
+  }
+  // 여러 줄 붙여넣기. 칸은 | 나 탭으로 나누고, 제목 줄이 있으면 그 순서, 없으면 8칸(광고그룹ID부터) · 11칸(요청일부터)으로 읽는다
+  function parseHist(text, { req, ref = req, have = [] } = {}) {
+    const items = [], bad = [], seen = new Set(have.map(histKey)); let cols = null, dup = 0;
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = raw.trim(), rq = /요청일[은:\s]*(\d{4}-\d{1,2}-\d{1,2})/.exec(line); if (!line) continue;
+      if (rq) req = histDate(rq[1], ref) || req;
+      const tab = raw.includes('\t'); let c = (tab ? raw : line.replace(/^열\s*:/, '').replace(/^\||\|$/g, '')).split(tab ? '\t' : '|').map(v => v.trim()); if (c.length < 6) continue;
+      const h = c.map(v => HCOL[sq(v).toLowerCase()]); if (h.filter(Boolean).length >= 5) { cols = h; continue; } if (c.every(v => /^:?-{2,}:?$/.test(v))) continue;
+      while (!cols && c.length > 8 && c.length !== 11 && c[c.length - 1] === '') c.pop();
+      const k = cols || (c.length === 8 ? H8 : c.length === 11 ? H11 : null); if (!k) { bad.push({ line, why: `칸이 ${c.length}개라 읽지 못함(8칸 또는 11칸)` }); continue; }
+      const x = { req: '', app: '', gid: '', pno: '', name: '', media: '', product: '', tg: '', kind: '', text: '', st: '' }; k.forEach((f, i) => { if (f) x[f] = /^[-–—]$/.test(c[i] || '') ? '' : c[i] || ''; });
+      const w = [], dt = f => { if (!x[f]) return ''; const d = histDate(x[f], ref); if (!d) w.push(`${f === 'req' ? '요청일' : '적용일'} '${x[f]}'`); return d; };
+      x.req = dt('req') || req; x.app = dt('app'); Object.assign(x, histNorm(x)); x.st = x.st || '요청';
+      if (!HKIND.includes(x.kind)) w.push(`구분 '${x.kind}'`); if (!HST.includes(x.st)) w.push(`상태 '${x.st}'`); if (!x.text) w.push('변경 내용 없음'); if (!x.gid && !x.pno && !x.name) w.push('광고그룹ID와 기획전번호 없음');
+      if (w.length) { bad.push({ line, why: w.join(', ') }); continue; }
+      if (seen.has(histKey(x))) { dup++; continue; } seen.add(histKey(x)); items.push(x);
+    }
+    return { items, bad, dup };
+  }
+  function histNorm(x) {
+    const m = mediaOf(x.media), t = sq(x.tg);
+    return { gid: String(x.gid || '').replace(/\D/g, ''), pno: pnoOf(x.pno) || '', media: m || x.media || '', product: (m && productOf(m, x.product)) || x.product || '', tg: /^(e|e영업|이영업)$/i.test(t) ? 'E' : tgOf(t) || t.replace(/^[-–—]$/, '') };
+  }
+  // 이력 한 건 → {row} 또는 {cand: 화면에서 고를 행}. 하나로 정해지지 않으면 붙이지 않는다
+  function histRow(scope, x) {
+    if (x.pin) { let l = scope.filter(r => x.pin.gid && r.gid === x.pin.gid); if (l.length !== 1) l = scope.filter(r => r.key === x.pin.key); if (l.length === 1) return { row: l[0], how: '직접 고름' }; }
+    const eq = r => (!x.pno || r.pno === x.pno) && (!x.media || r.media === x.media) && (!x.product || r.product === x.product) && (!x.tg || rowTg(r) === x.tg);
+    let g = x.gid ? scope.filter(r => r.gid === x.gid) : []; if (g.length > 1 && g.some(eq)) g = g.filter(eq);
+    if (g.length) return g.length === 1 ? { row: g[0], how: 'ID' } : { cand: g };
+    if (!x.media || !x.product || (!x.pno && x.media !== IG)) return { cand: [] };
+    const at = scope.filter(r => (r.pno || '') === x.pno && r.media === x.media && r.product === x.product), l = at.filter(r => rowTg(r) === x.tg);
+    return l.length === 1 ? { row: l[0], how: '기획전 · 지면' } : { cand: l.length ? l : x.tg ? [] : at };
+  }
+  const histOn = x => x.app || x.req || '';
+  function linkHist(T, hist) {
+    for (const r of T.scope) r.hist = [];
+    T.hist = Object.values(hist || {}).filter(x => x && !x.del).sort((a, b) => histOn(b).localeCompare(histOn(a)) || (a.n || 0) - (b.n || 0)).map(x => { const z = { ...x, cand: [], ...histRow(T.scope, x) }; if (z.row) z.row.hist.push(z); return z; });
+    for (const r of T.scope) r.chgToday = r.hist.some(x => x.app === C.iso(T.apply) && x.st !== '취소' && x.st !== '대기');
+  }
+  // 최근 변경: 취소 · 대기는 빼고 가장 늦은 날의 구분 (적용일이 없으면 요청일)
+  function lastChange(r) {
+    const l = (r.hist || []).filter(x => x.st !== '취소' && x.st !== '대기' && histOn(x)); if (!l.length) return null;
+    const d = histOn(l[0]), on = l.filter(x => histOn(x) === d); return { date: d, text: `${+d.slice(5, 7)}/${+d.slice(8)} ${[...new Set(on.map(x => x.kind))].join('·')}`, un: on.some(x => !x.app) };
+  }
+  // 변경 전 = 적용일 전날까지 최대 7일, 변경 후 = 적용일 다음 날부터 어제까지. 적용일 당일은 섞여 있어 뺀다
+  function histStat(T, r, x) {
+    if (!x.app) return null; const a = C.dnum(x.app), one = (f, t) => { const o = f > t ? null : total(T.X, r.idx, f, t); return o && o.cost > 0 ? { days: o.days, ...kpi(o) } : null; };
+    return { before: one(a - 7, Math.min(a - 1, T.y)), after: one(a + 1, T.y) };
+  }
+  const histText = (r, o) => (!o ? '아직 없음' : [`${o.days}일`, `광고비 ${won(o.cost)}`, `ROAS ${pc(o.roas)}`, `CTR ${o.ctr == null ? '-' : o.ctr.toFixed(2) + '%'}`, `CPUV ${won(o.cpuv)}`, ...(r.src === '신규고객확대' ? [`가입CPA ${o.jcpa == null ? '가입 없음' : won(o.jcpa)}`] : [])].join(' · '));
   function matchAgency(T, text, map = {}) {
     const rs = T.scope.map(r => {
       const sub = cmtKey(r.sub || r.name), grp = cmtKey(String(r.grp).replace(/_\d+$/, '')), names = [...new Set([sub, grp, cmtKey(core(r.grp)), cmtKey(core(r.sub || r.name)), cmtKey(String(r.sub || r.name).replace(/\((ADID|관심사)\)/gi, ''))])].filter(n => n.length > 1);
@@ -1590,10 +1662,10 @@
   }
   // 저장 내용 합치기 — 원칙 · 주예산 · 날짜별 작업 모두 나중에 고친 쪽
   function mergeStore(a, b) {
-    const out = { principles: null, params: null, mode: null, mix: null, capx: null, codes: null, weeks: {}, days: {} };
+    const out = { principles: null, params: null, mode: null, mix: null, capx: null, codes: null, hist: {}, weeks: {}, days: {} };
     for (const s of [a, b]) if (s) {
       for (const k of ['principles', 'params', 'mode', 'mix', 'capx', 'codes']) if (s[k] && (!out[k] || (s[k].ts || 0) >= (out[k].ts || 0))) out[k] = s[k];
-      for (const k of ['weeks', 'days']) for (const [d, v] of Object.entries(s[k] || {})) if (!out[k][d] || (v.ts || 0) >= (out[k][d].ts || 0)) out[k][d] = v;
+      for (const k of ['hist', 'weeks', 'days']) for (const [d, v] of Object.entries(s[k] || {})) if (!out[k][d] || (v.ts || 0) >= (out[k][d].ts || 0)) out[k][d] = v;
     }
     // 붙여넣은 시트 · 답 원문은 최근 14일치만 (확정 이력은 계속 남긴다)
     const old = Object.keys(out.days).sort().slice(0, -14);
@@ -1601,7 +1673,7 @@
     return out;
   }
 
-  const api = { DEF, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, HKIND, HST, HTG, parseHist, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
