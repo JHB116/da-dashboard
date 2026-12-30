@@ -806,7 +806,7 @@ test('변경 이력 연결: 광고그룹ID → 기획전 · 매체 · 지면 · 
   const at = o => { const q = build({ hist: hmap([o]) }).hist[0]; return [q.row ? q.row.gid || q.row.product : null, q.cand.length]; };
   const p = { pno: '900001', media: '카카오', product: '디스플레이' };
   assert.deepEqual(at({ gid: '1003' }), ['1003', 0]); assert.deepEqual(at({ ...p, gid: '777', tg: '관심사' }), ['1002', 0]); assert.deepEqual(at({ ...p, tg: 'ADID' }), ['1001', 0]);
-  assert.deepEqual(at(p), [null, 2]); assert.deepEqual(at({ ...p, tg: 'E' }), [null, 0]); assert.deepEqual(at({ pno: '900003', media: '카카오', product: '디스플레이', tg: 'E' }), [null, 2]);
+  assert.deepEqual(at(p), [null, 2]); assert.deepEqual(at({ ...p, tg: 'E' }), [null, 2]); assert.deepEqual(at({ ...p, tg: 'E', kind: '신규' }), [null, 0]); assert.deepEqual(at({ pno: '900003', media: '카카오', product: '디스플레이', tg: 'E' }), [null, 2]);
   assert.deepEqual(at({ pno: '900001', media: '인스타그램', product: '이미지' }), ['이미지', 0]); assert.deepEqual(at({ ...p, pin: { gid: '1002', key: '' } }), ['1002', 0]);
   const m = A.mergeStore({ hist: hmap([{ ts: 1, text: '옛것' }, { ts: 5, del: true }]) }, { hist: hmap([{ ts: 3, text: '새것' }, { ts: 2 }]) }); assert.equal(m.hist.h0.text, '새것'); assert.ok(m.hist.h1.del);
 });
@@ -823,4 +823,16 @@ test('변경 이력: 전후 실적은 적용일 당일을 빼고, 오늘 적용�
   const w = (o, st = { z: { s: 'ok' } }) => { const q = build({ ...(o ? { hist: hmap([{ gid: '1004', ...o }]) } : {}), params: { low: 9999 } }); return A.check(q, null, st).warns; }, off = l => (l.find(x => /^OFF 누락/.test(x)) || '').includes(by('1004').id + '(');
   assert.ok(off(w())); assert.ok(!off(w({ app: '2026-12-22', st: '적용' }))); assert.ok(off(w({ app: '2026-12-21', st: '적용' }))); assert.ok(off(w({ app: '' }))); assert.ok(off(w({ app: '2026-12-22', st: '취소' })));
   assert.ok(w({ app: '2026-12-22', st: '적용' }, { [by('1004').id]: { s: 'ok', v: 0 } }).some(x => /바꾼 행인데 OFF/.test(x)));
+});
+test('대행사 회신 글에서 변경 이력 나누기: 지면 · 구분 · 상태, 겹치는 요청, 바꾸지 않는 줄', () => {
+  const text = ['[코멘트 회신]', '900001_가을여성페스타', 'ㄴ 모먼트(ADID)/비즈보드(ADID) - 전환이 약해, 1년 여성의류 구매 + 2개월 장바구니(가브랜드/나브랜드)로 수정 모수 중화 제안', '> 비즈보드, 스마트채널은 제안 타겟으로 변경', '> 모먼트는 CTR 낮아 타겟 유지하고 소재 교체 제안 요청', '> UV/클릭 비율은 다른 비즈보드와 비슷해 특이사항 없음', '',
+    '900002_골프연합전', 'ㄴ비즈보드(ADID) - 소재 반응은 양호하나 유입 모수가 부족 판단 > 1개월 장바구니 → 3개월로 확장 제안. 명일까지 모니터링 후 인접 브랜드(다브랜드/라브랜드) ADID 추가 제안.', '> 다브랜드/라브랜드 추가는 내일 실적 확인 후 결정', '> 3번 소재 중심으로 운영', '',
+    '[추가 요청]', '900002_골프연합전', '> 비즈보드(ADID) 3번 소재 중심으로 운영, 5번 비중 축소', '> 홈피드(E) 신규 소재 준비 요청', 'ㄴ 내일부터 일예산 3만원으로 추가, 타겟 45~69세', '', '900001_가을여성페스타', 'ㄴ 인스타그램 이미지', '> 저조해 소재 교체', '비즈보드 4번 소재 메시지 활용'].join('\n');
+  assert.ok(A.isReply(text)); assert.ok(!A.isReply('1003 | 900001 | 카카오 | 비즈보드 | ADID | 타겟 | 30세 → 45세 | 요청'));
+  const T = build(), z = A.parseReply(T.scope, text, { req: '2026-12-22' });
+  assert.deepEqual(z.items.map(x => [x.row ? x.row.id : '-', x.product, x.tg, x.kind, x.st].join(' ')), ['5행 비즈보드 ADID 타겟 요청', '11행 스마트채널 ADID 타겟 요청', '3행 디스플레이 ADID 소재 대기', '6행 비즈보드 ADID 타겟 대기', '6행 비즈보드 ADID 소재 요청', '- 홈피드 E 신규 요청', '15행 이미지  소재 요청']);
+  assert.equal(z.items[0].text, '1년 여성의류 구매 + 2개월 장바구니(가브랜드/나브랜드)'); assert.match(z.items[3].text, /다브랜드\/라브랜드\) ADID 추가/); assert.match(z.items[4].text, /5번 비중 축소/); assert.match(z.items[6].text, /저조해 소재 교체 · 비즈보드 4번/);
+  assert.deepEqual(z.skip.map(x => x.why), ['바꾸는 내용이 없음']);
+  const again = A.parseReply(T.scope, text, { req: '2026-12-23', have: z.items }); assert.ok(again.items.every(x => x.same)); assert.ok(!A.parseReply(T.scope, text, { req: '2026-12-23', have: z.items.map(x => ({ ...x, app: '2026-12-22' })) }).items.some(x => x.same));
+  const go = A.parseReply(T.scope, '900002_골프연합전\nㄴ 비즈보드(ADID) - 단가 급등, 모수 전체 > 35세 이상으로 수정 제안.\n> 진행', { req: '2026-12-22' }).items; assert.deepEqual([go.length, go[0].kind, go[0].text], [1, '타겟', '모수 전체 → 35세 이상']);
 });

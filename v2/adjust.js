@@ -1448,7 +1448,57 @@
     if (g.length) return g.length === 1 ? { row: g[0], how: 'ID' } : { cand: g };
     if (!x.media || !x.product || (!x.pno && x.media !== IG)) return { cand: [] };
     const at = scope.filter(r => (r.pno || '') === x.pno && r.media === x.media && r.product === x.product), l = at.filter(r => rowTg(r) === x.tg);
-    return l.length === 1 ? { row: l[0], how: '기획전 · 지면' } : { cand: l.length ? l : x.tg ? [] : at };
+    return l.length === 1 ? { row: l[0], how: '기획전 · 지면' } : { cand: l.length ? l : x.tg && x.kind === '신규' ? [] : at };
+  }
+  // 대행사 회신 글([코멘트 회신] · [추가 요청]) → 이력. '기획전번호_이름' 아래 'ㄴ 지면(타겟) - 의견'과 '> 회신'을 읽는다. Claude 는 쓰지 않는다
+  // {items: [이력 + from 원래 줄, row, same 겹치는 기존 이력], skip: [{line, why}]}. 하나로 정하지 못한 것은 화면에서 확인한다
+  const PLACE = '(?:인스타(?:그램)?\\s*(?:이미지|카탈로그|동영상)|(?:카카오\\s*)?(?:모먼트|디스플레이|비즈보드)|(?:네이버\\s*)?(?:스마트채널|스채|홈피드))\\s*(?:\\(\\s*(?:ADID|관심사|E|[eE이]\\s*영업)\\s*\\))?';
+  const isReply = text => /^\s*\d{5,7}\s*[_ ]/m.test(text) && /^\s*[>›]/m.test(text);
+  function headPlaces(v) {      // 앞머리에 이어 적힌 지면들과 나머지 글
+    const m = new RegExp(`^\\s*(?:${PLACE}(?:\\s*[/,·+&]\\s*|\\s+(?=${PLACE})|(?:와|과|및)\\s*)?)+`, 'i').exec(v); if (!m) return { places: [], rest: v.trim() };
+    const places = [...m[0].matchAll(new RegExp(PLACE, 'gi'))].map(([s]) => { const t = /\(\s*([^)]*)\)/.exec(s), b = sq(s.replace(/\(.*/, '')).replace('스채', '스마트채널'), p = PRODUCTS.find(([md, n]) => productOf(md, b) === n && (md !== IG || /인스타/.test(b))); return p && { media: p[0], product: p[1], tg: t ? (/adid/i.test(t[1]) ? 'ADID' : /관심사/.test(t[1]) ? '관심사' : 'E') : '' }; }).filter(Boolean);
+    return { places, rest: v.slice(m[0].length).replace(/^\s*(?:은|는|도|만|의)(?=\s)/, '').replace(/^\s*(?:모두|둘 다|전부)\s+/, '').trim() };
+  }
+  const VERB = /변경|교체|추가|확장|확대|축소|수정|압축|재조정|필터링|중심|활용|전환|준비/, W_TG = /타겟|연령|데모|\d+\s*(?:세|대\b)|모수|장바구니|ADID|관심사|리타겟|유사/i, W_CR = /소재|\d+\s*번|배너|카피|이미지|문구/;
+  // 한 마디씩 보고 바꾸는 것이 타겟인지 소재인지. '유지'만 적힌 마디는 바꾼 것이 아니다
+  function kindsOf(v) { const o = new Set(); for (const c of v.split(/,\s|하고\s|하되\s|[.]\s/)) if (VERB.test(c) && !/유지(?!되)/.test(c)) { if (W_CR.test(c)) o.add('소재'); else if (W_TG.test(c)) o.add('타겟'); } return [...o]; }
+  // 대행사 의견에서 제안한 내용만: '… 판단 > 1개월 → 3개월로 확장 제안' → '1개월 → 3개월'
+  function proposal(cmt, reply) {
+    const seg = cmt.split(/[.]\s+|[.]$|,\s+/).map(s => s.trim()).filter(s => /제안|요청/.test(s) || VERB.test(s)), words = v => new Set(String(v).split(/[^가-힣A-Za-z0-9]+/).map(w => w.replace(/(?:으로|로|은|는|을|를|이|가)$/, '')).filter(w => w.length > 2)), rw = words(reply);
+    const hit = seg.filter(s => [...words(s)].some(w => rw.has(w))); let s = (hit.length ? hit : seg).slice(-1)[0] || ''; const i = s.search(/\s>\s/);
+    if (i > 0 && (/(판단|타겟|소재)$/.test(s.slice(0, i)) || i > 25)) s = s.slice(i + 3);
+    const kind = kindsOf(s)[0] || (W_CR.test(s) ? '소재' : W_TG.test(s) ? '타겟' : '');
+    return { kind, text: s.replace(/\s>\s/g, ' → ').replace(/(?<=[가-힣A-Za-z0-9)])(?:으로|로)\s*(?:수정|변경|교체|확장|조정)(?:\s.*)?$/, '').replace(/\s*제안$/, '').trim() };
+  }
+  function parseReply(scope, text, { req, have = [] } = {}) {
+    const items = [], skip = [], blocks = []; let b = null, g = null;
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const line = raw.trim(); if (!line || /^\[.*\]$/.test(line)) { if (line) b = g = null; continue; }
+      const h = /^(\d{5,7})\s*(?:[_ ]\s*(.*))?$/.exec(line); if (h) { blocks.push(b = { pno: h[1], name: (h[2] || '').trim(), groups: [] }); b.groups.push(g = { places: [], cmt: '', re: [] }); continue; }
+      if (!b) { skip.push({ line, why: '기획전번호 줄 앞에 있음' }); continue; }
+      if (/^[>›]/.test(line)) { g.re.push([line.replace(/^[>›]\s*/, '')]); continue; }
+      const sub = /^[ㄴ└∟]/.test(line), v = line.replace(/^[ㄴ└∟]\s*/, ''), p = sub ? headPlaces(v) : { places: [] };
+      if (p.places.length) b.groups.push(g = { places: p.places, cmt: p.rest.replace(/^[-–—:]\s*/, ''), re: [] }); else if (g.re.length) g.re[g.re.length - 1].push(v); else g.cmt = [g.cmt, v].filter(Boolean).join(' ');
+    }
+    for (const B of blocks) for (const G of B.groups) for (const R of G.re) {
+      const { places, rest } = headPlaces(R[0]), all = [rest, ...R.slice(1)].join(', '), line = R.join(' / '), prop = proposal(G.cmt, rest);
+      const at = (places.length ? places : G.places).map(p => ({ ...p, tg: p.tg || (G.places.find(q => q.product === p.product) || {}).tg || '' }));
+      const nw = /신규|새\s*(?:지면|그룹)/.test(all) && /일\s*예산|지면|그룹|시작|세팅/.test(all), go = /^(?:네[,.]?\s*)?(?:진행|반영|동의|적용)/.test(rest), refer = go || /제안(?:하신|해주신)?\s*(?:타겟|소재|내용|대로)/.test(rest);
+      let kinds = nw ? ['신규'] : kindsOf(rest); if (refer || (!kinds.length && VERB.test(rest) && !/유지(?!되)/.test(rest))) kinds = prop.kind ? [prop.kind] : kinds;
+      if (!kinds.length) { skip.push({ line, why: go ? '무엇을 바꾸는지 알 수 없음' : '바꾸는 내용이 없음' }); continue; }
+      if (!at.length) { skip.push({ line, why: '지면을 알 수 없음' }); continue; }
+      const wait = !/바로|기다리지\s*않/.test(rest) && /제안\s*(?:요청|부탁)|(?:확인|모니터링|보고)\s*후|유지되면|결정|검토/.test(rest), own = [rest, ...R.slice(1)].join(' · ');
+      const short = go && /^(?:네[,.]?\s*)?(?:진행|반영|동의|적용)(?:해\s*주세요|\s*부탁드립니다|합니다|할게요)?[.]?$/.test(rest), vague = !kindsOf(rest).length;
+      const txt = refer && prop.text ? (short || !go ? prop.text : `${prop.text} (${rest})`) : vague && !nw && prop.text ? `${prop.text} (${own})` : own;
+      for (const kind of kinds) for (const p of at) {
+        const x = { req, app: '', gid: '', pno: B.pno, name: B.name, ...p, kind, text: txt, st: wait ? '대기' : '요청' }, on = scope.filter(r => r.pno === x.pno && r.media === x.media && r.product === x.product);
+        if (!x.tg && on.length === 1 && kind !== '신규') x.tg = rowTg(on[0]);
+        const m = histRow(scope, x); if (m.row) x.gid = m.row.gid; const same = (l, f) => l.find(y => y.pno === x.pno && y.media === x.media && y.product === x.product && y.tg === x.tg && y.kind === kind && f(y));
+        const d = same(items, y => y.st === x.st && (sq(y.text).includes(sq(txt)) || sq(txt).includes(sq(y.text)))); if (d) { if (txt.length > d.text.length) Object.assign(d, { text: txt, from: line }); continue; }      // 두 묶음에 같은 말이 있으면 자세한 쪽만
+        items.push({ ...x, from: line, row: m.row || null, cand: m.cand || [], same: same(have, y => !y.app && y.st !== '취소') || have.find(y => !y.app && y.st !== '취소' && y.kind === kind && y.gid && [m.row, ...(m.cand || [])].some(r => r && r.gid === y.gid)) || null });
+      }
+    }
+    return { items, skip };
   }
   const histOn = x => x.app || x.req || '';
   function linkHist(T, hist) {
@@ -1673,7 +1723,7 @@
     return out;
   }
 
-  const api = { DEF, HKIND, HST, HTG, parseHist, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, HKIND, HST, HTG, parseHist, parseReply, isReply, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
