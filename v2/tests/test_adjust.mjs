@@ -864,3 +864,8 @@ test('일예산 열 복사: 마지막 광고 행까지만. 아래 빈 줄과 TOT
   for (const t of [A.sheetColumn(T, ck), A.sheetColumn(T, ck, true), A.dayColumn(T, ck, T.apply)]) { assert.equal(t.split('\n').length, 13); assert.doesNotMatch(t, /999/); }
   assert.equal(A.sheetColumn(T, ck, true), A.sheetColumn(build({ to: '2026-12-27' }), A.check(build({ to: '2026-12-27' }), null, {}), true));
 });
+test('복사 전 행 확인: 중간에 행이 끼면 다르다고 하고 새 행을 알려 준다', () => {
+  const P = r => A.parseSheet(F.sheet(r), '2026-12-22'), at = F.ROWS.findIndex(r => r && r[2] === '인스타그램'), one = ['', 'e영업', '네이버', '홈피드', '새것', '새것(ADID)', '2999', '900003', '집행중', ['30,000']], more = [...F.ROWS.slice(0, at), one, ...F.ROWS.slice(at)];
+  assert.deepEqual(A.rowDiff(P(F.ROWS), P(F.ROWS)), { same: true, added: [], gone: 0 }); assert.deepEqual(A.rowDiff(P(F.ROWS), P(more)), { same: false, added: ['14행'], gone: 0 }); assert.equal(A.rowDiff(P(more), P(F.ROWS)).gone, 1);
+  assert.equal(A.rowDiff(P(F.ROWS), P(F.ROWS.map(r => r && [...r.slice(0, -1), ['OFF']]))).same, true);      // 금액만 바뀐 것은 행이 같다
+});

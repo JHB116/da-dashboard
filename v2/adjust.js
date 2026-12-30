@@ -1240,6 +1240,8 @@
       for (const r of old) { if (to.has(r.id)) continue; const i = left.findIndex(x => same(r, x)); if (i >= 0) to.set(r.id, left.splice(i, 1)[0].id); }
     return { to, same: old.length === now.length && old.every(r => to.get(r.id) === r.id) };
   }
+  // 앱이 가진 시트와 지금 시트의 행이 같은 줄에 있는지. 다르면 붙여넣을 때 금액이 다른 행으로 밀린다
+  function rowDiff(a, b) { const o = rowIds(a), n = rowIds(b), k = linkIds(o, n), on = new Set(k.to.values()); return { same: k.same, added: n.filter(r => !on.has(r.id)).map(r => r.id), gone: o.filter(r => !k.to.has(r.id)).length }; }
   function moveSt(st, link) { const out = {}; for (const [k, v] of Object.entries(st || {})) { const n = /행$/.test(k) ? link.to.get(k) : k; if (n) out[n] = v; } return out; }
   function moveAnswer(text, old, link) {
     const o = link.same ? null : jsonIn(text); if (!o) return text;
@@ -1740,7 +1742,7 @@
     return out;
   }
 
-  const api = { DEF, HKIND, HST, HTG, parseHist, parseReply, isReply, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, weekShaped, offHold, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, pasteSpan, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
+  const api = { DEF, HKIND, HST, HTG, parseHist, parseReply, isReply, histNorm, histKey, histStat, histText, histDate, lastChange, rowTg, segName, refDays, PARAM_NAME, PRINCIPLES, RULES, agencyReply, HOURS, shareAt, PRODUCTS, MEDIA, GROUPS, groupsOn, POOL, EV, parseSheet, padSheet, renumber, rowIds, linkIds, rowDiff, moveSt, moveAnswer, readToday, forecast, todayOf, spanName, tableauCsv, matchAgency, answerAgency, indexRaw, SPANS, spanOf, sums, daily, askLost, daysOf, weekRoas, NET, targeting, mixDims, build, project, placements, similarFinder, history, prompt, parseAnswer, check, rebalance, fit, spread, weightsOf, dayWeights, splitTotal, splitEvent, splitAvg, weekShaped, offHold, expectToday, monthEnd, defaultTo, weekTarget, periodSum, freeze, WEIGHTS, sheetColumn, dayColumn, pasteSpan, sheetTable, newRows, logItems, mergeStore, label, evNum, won, md, money, srcOf, productOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DaAdjust = api;
 })(typeof window !== 'undefined' ? window : globalThis);
